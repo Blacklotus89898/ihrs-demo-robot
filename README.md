@@ -25,6 +25,8 @@ cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
 
+`./watch.sh` does the same inside tmux, with the logs and every topic side by side.
+
 In another terminal:
 
 ```bash
