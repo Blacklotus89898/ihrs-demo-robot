@@ -20,7 +20,7 @@ the controller it stops after 0.3 s.
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS (main) into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.4.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```

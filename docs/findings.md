@@ -1,7 +1,7 @@
 # Findings about InHouseROS
 
 What was awkward when using v0.3.0 from outside its own repository, and what came of it. All
-four are fixed on its `main` branch, and the workarounds are gone from this repository.
+four are fixed in v0.4.0, and the workarounds are gone from this repository.
 
 | Problem in v0.3.0 | Workaround here | Now |
 | :--- | :--- | :--- |
