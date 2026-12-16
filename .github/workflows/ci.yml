@@ -11,9 +11,22 @@ permissions:
 jobs:
   build-and-drive:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libsdl2-dev
+      - name: Install tools
+        # Downloads what is missing, with a time limit and retries: the package
+        # servers are sometimes very slow. Microsoft's are not needed here, and
+        # `apt-get update` fails when they do.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          packages="build-essential cmake libsdl2-dev"
+          download() {
+            sudo timeout 90 apt-get update &&
+              sudo timeout 90 apt-get install -y --no-upgrade --download-only $packages
+          }
+          download || download || download
+          sudo apt-get install -y --no-upgrade --no-download $packages
       - run: scripts/get_inhouseros.sh
       - run: cmake -B build && cmake --build build -j"$(nproc)"
       - run: ctest --test-dir build --output-on-failure
