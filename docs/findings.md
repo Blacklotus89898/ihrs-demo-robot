@@ -1,17 +1,14 @@
-# Findings about InHouseROS v0.3.0
+# Findings about InHouseROS
 
-What was awkward when using the library from outside its own repository.
+What was awkward when using v0.3.0 from outside its own repository, and what came of it. All
+four are fixed on its `main` branch, and the workarounds are gone from this repository.
 
-1. **A source throws if its publisher is not running yet.** These programs need each other in
-   a circle, so no start order works. `Input` in `src/link.hpp` retries on a timer. The
-   library already waits for a publisher that *restarts*; it should do the same at the start.
-2. **A late subscriber does not get the last sample.** `planner` repeats the goal every second
-   so that a restarted `controller` has one. An option for "give me the last one" would do.
-3. **Loops run slower than asked.** `spin(200)` gives about 196 Hz. The executor plans the next
-   cycle from the moment it woke up, so every late wake-up adds delay that is never made up.
-4. **Ctrl+C takes too much code, and can be slow.** `stop()` must not be called from a signal
-   handler, so `run()` polls a flag with a timer. Timers are only checked once per cycle, so
-   `planner`, at 1 Hz, can take a second to stop. The same limit slows down its connecting.
+| Problem in v0.3.0 | Workaround here | Now |
+| :--- | :--- | :--- |
+| A source threw if its publisher was not running yet. These programs need each other in a circle, so no start order worked. | Retry on a timer | It waits ([#19](https://github.com/Blacklotus89898/InHouseROS/pull/19)) |
+| A late subscriber did not get the last sample. | Repeat the goal every second | `Start::Latest`; the goal is sent once ([#20](https://github.com/Blacklotus89898/InHouseROS/pull/20)) |
+| `spin(200)` ran at about 196 Hz: each late wake-up delayed all later cycles. | None | 200.0 Hz measured ([#17](https://github.com/Blacklotus89898/InHouseROS/pull/17)) |
+| `stop()` was not allowed in a signal handler, and timers ran once per cycle, so a 1 Hz program could take a second to stop. | Check a flag on a timer | The handler calls `stop()`; `planner` ends in a few ms ([#18](https://github.com/Blacklotus89898/InHouseROS/pull/18)) |
 
 What worked without trouble: `find_package`, typed topics, recovery after `kill -9`, and
 `ihrs topic` for debugging.

@@ -9,7 +9,7 @@ that talk through shared memory with [InHouseROS](https://github.com/Blacklotus8
 | :--- | :--- | :--- | --: |
 | `sim` | `/cmd_vel` | `/odom`, `/imu` | 200 Hz |
 | `controller` | `/odom`, `/goal` | `/cmd_vel` | 50 Hz |
-| `planner` | `/odom` | `/goal` | 1 Hz, and at each waypoint |
+| `planner` | `/odom` | `/goal` | at each waypoint |
 | `viewer` (needs SDL2) | `/odom`, `/goal` | | 60 Hz |
 
 Start them in any order. Kill any of them, start it again, and the robot carries on; without
@@ -20,7 +20,7 @@ the controller it stops after 0.3 s.
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.3.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS (main) into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```

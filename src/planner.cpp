@@ -8,7 +8,7 @@
 class Planner : public ihrs::core::Node {
 public:
     Planner(ihrs::core::Executor& exec, ihrs::core::NodeHandle node, int laps)
-        : goal_(node, "/goal"), odom_(exec, node, "/odom", [this, &exec, laps](const Odom& o) {
+        : goal_(node, "/goal"), odom_(node, "/odom", [this, &exec, laps](const Odom& o) {
               if (!route_.advance(o)) {
                   return;
               }
@@ -20,8 +20,8 @@ public:
               }
           }) {}
 
-    // A late subscriber does not get the last goal, so repeat it every second.
-    void on_update(double) override { goal_.publish(route_.goal()); }
+    // Once is enough: readers that start later ask for the latest goal.
+    void on_init() override { goal_.publish(route_.goal()); }
 
 private:
     Route route_{{{2, 0}, {2, 2}, {0, 2}, {0, 0}}};

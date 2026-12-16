@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds InHouseROS and installs it in .deps/, so that CMake finds it there.
-# Usage: scripts/get_inhouseros.sh [tag]
+# Usage: scripts/get_inhouseros.sh [tag or branch]
+# The default is main until v0.4.0 is released: the robot needs what comes after v0.3.0.
 set -euo pipefail
-tag="${1:-v0.3.0}"
+tag="${1:-main}"
 cd "$(dirname "$0")/.."
 src=".deps/src-$tag"
 [ -d "$src" ] || git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" \

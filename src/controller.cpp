@@ -6,10 +6,10 @@
 
 class Controller : public ihrs::core::Node {
 public:
-    Controller(ihrs::core::Executor& exec, ihrs::core::NodeHandle node)
+    explicit Controller(ihrs::core::NodeHandle node)
         : cmd_(node, "/cmd_vel"),
-          odom_(exec, node, "/odom", [this](const Odom& o) { where_ = o; }),
-          goal_(exec, node, "/goal", [this](const Goal& g) { target_ = g; }) {}
+          odom_(node, "/odom", [this](const Odom& o) { where_ = o; }),
+          goal_(node, "/goal", [this](const Goal& g) { target_ = g; }, ihrs::ipc::Start::Latest) {}
 
     void on_update(double) override {
         if (where_ && target_) {
@@ -28,6 +28,6 @@ private:
 int main() {
     ihrs::core::Context ctx;
     ihrs::core::Executor exec(ctx);
-    Controller controller(exec, ctx.create_node("controller"));
+    Controller controller(ctx.create_node("controller"));
     run(exec, controller, 50);
 }

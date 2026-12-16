@@ -6,9 +6,9 @@
 
 class Sim : public ihrs::core::Node {
 public:
-    Sim(ihrs::core::Executor& exec, ihrs::core::NodeHandle node)
+    explicit Sim(ihrs::core::NodeHandle node)
         : odom_(node, "/odom"), imu_(node, "/imu"),
-          cmd_(exec, node, "/cmd_vel", [this](const Twist& c) {
+          cmd_(node, "/cmd_vel", [this](const Twist& c) {
               command_ = c;
               command_time_ = state_.time;
           }) {}
@@ -39,6 +39,6 @@ private:
 int main() {
     ihrs::core::Context ctx;
     ihrs::core::Executor exec(ctx);
-    Sim sim(exec, ctx.create_node("sim"));
+    Sim sim(ctx.create_node("sim"));
     run(exec, sim, 200);
 }

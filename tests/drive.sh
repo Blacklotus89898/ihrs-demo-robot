@@ -6,6 +6,17 @@ bin="$1"
 ihrs="$(dirname "$0")/../.deps/install/bin/ihrs"
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 
+echo "== Ctrl+C on a program that runs at 1 Hz"
+"$bin/planner" & planner=$!
+sleep 0.3
+[ -e /dev/shm/robot_goal ] || { echo "planner did not start"; exit 1; }
+start=$(date +%s%3N)
+kill -INT "$planner"; wait "$planner"
+took=$(($(date +%s%3N) - start))
+echo "stopped after $took ms"
+[ "$took" -lt 300 ] || { echo "too slow"; exit 1; }
+[ ! -e /dev/shm/robot_goal ] || { echo "segment left behind"; exit 1; }
+
 "$bin/planner" 1 & planner=$! # first on purpose: nothing it needs is running
 sleep 0.5
 "$bin/controller" & controller=$!

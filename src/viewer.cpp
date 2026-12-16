@@ -19,11 +19,11 @@ class Viewer : public ihrs::core::Node {
 public:
     Viewer(ihrs::core::Executor& exec, ihrs::core::NodeHandle node, SDL_Renderer* renderer)
         : exec_(exec), renderer_(renderer),
-          odom_(exec, node, "/odom", [this](const Odom& o) { on_odom(o); }),
-          goal_(exec, node, "/goal", [this](const Goal& g) {
+          odom_(node, "/odom", [this](const Odom& o) { on_odom(o); }),
+          goal_(node, "/goal", [this](const Goal& g) {
               goals_[g.waypoint] = {g.x, g.y};
               current_ = g.waypoint;
-          }) {}
+          }, ihrs::ipc::Start::Latest) {}
 
     void on_update(double) override {
         SDL_Event event;
