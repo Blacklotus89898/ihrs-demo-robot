@@ -10,7 +10,7 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 
 list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get_inhouseros.sh
-find_package(InHouseROS 0.4 REQUIRED)
+find_package(InHouseROS 0.5 REQUIRED)
 
 foreach(program sim controller planner)
   add_executable(${program} src/${program}.cpp)
