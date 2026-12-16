@@ -38,3 +38,7 @@ ihrs topic echo /odom --as f64x6   # time, x, y, heading, speed, turn rate
 simulator are killed with `kill -9` and restarted.
 
 What building this showed about InHouseROS: [docs/findings.md](docs/findings.md).
+
+## License
+
+[MIT](LICENSE)
