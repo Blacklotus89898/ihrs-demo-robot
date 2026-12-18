@@ -336,16 +336,21 @@ inline double slow_down(double roll, double pitch) {
     return std::max(0.3, 1 - 0.7 * (tilt - 10 * kDeg) / (15 * kDeg));
 }
 
+/// How close to its goal the rover stops and holds, in m. The route moves on at 0.4 m, so
+/// only a detour's goal is ever held.
+inline constexpr double kHoldDistance = 0.15;
+
 /// What the controller sends. path: a fresh path to the current goal, or nullptr. pose:
 /// the rover's tilt on the hills, or nullptr for the 2D robot. Without a path the 2D robot
 /// drives straight at its goal; the rover stops and waits for one, since straight ahead may
-/// be a ridge. On the hills it looks further ahead and slows down with the tilt.
+/// be a ridge. On the hills it looks further ahead, slows down with the tilt, and holds still
+/// within kHoldDistance of its goal.
 inline Twist autopilot(const Path* path, const Goal& goal, const Odom& s, const Pose3d* pose) {
     if (pose == nullptr) {
         return path != nullptr ? follow(*path, s) : drive_to(goal, s);
     }
-    if (path == nullptr) {
-        return {0, 0};
+    if (path == nullptr || std::hypot(goal.x - s.x, goal.y - s.y) < kHoldDistance) {
+        return {0, 0}; // no plan yet, or there: hold still (the arm may be working)
     }
     Twist cmd = follow(*path, s, 0.8);
     const double keep = slow_down(pose->roll, pose->pitch);

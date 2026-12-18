@@ -415,6 +415,16 @@ int main() {
     CHECK(autopilot(&line, east, here, &steep).speed == 0);
     std::printf("slopes ok\n");
 
+    // Detours become goals the planners see as new; at its goal the rover holds still.
+    const Goal side = detour_goal(Detour{1, 2, 3, 1}, 2);
+    CHECK(side.x == 1 && side.y == 2 && side.waypoint == kDetourWaypoint + 3 && side.lap == 2);
+    const Goal close_by{0.1, 0, 1003, 0};
+    const Twist hold = autopilot(&line, close_by, here, &level);
+    CHECK(hold.speed == 0 && hold.turn_rate == 0);
+    const Goal half_metre{0.5, 0, 1003, 0};
+    CHECK(autopilot(&line, half_metre, here, &level).speed > 0);
+    std::printf("detours ok\n");
+
     // The viewer's terrain picture: north up, unknown grey, blocked hatched red, higher is
     // brighter.
     auto shades = std::make_unique<TerrainMap>();

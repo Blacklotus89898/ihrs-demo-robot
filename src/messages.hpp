@@ -2,6 +2,8 @@
 
 // What the programs send each other. Units: metres, radians, seconds.
 
+#include <cstdint>
+
 struct Imu {
     double time{0};
     double accel_x{0};
@@ -35,7 +37,20 @@ struct Goal {
     int lap{0};      // laps completed
 };
 
-#include <cstdint>
+/// A side trip off the route, asked of the planner (the collector drives to a rock with it).
+struct Detour {
+    double x{0}, y{0};
+    std::int32_t id{0};     // a new id is a new trip
+    std::int32_t active{0}; // 0: back to the route
+};
+
+/// Detour goals count from here, so that they never match a route waypoint.
+inline constexpr int kDetourWaypoint = 1000;
+
+/// The goal the planner publishes for a detour.
+inline Goal detour_goal(const Detour& d, int lap) {
+    return {d.x, d.y, kDetourWaypoint + d.id, lap};
+}
 
 inline constexpr int kBeams = 360;          // one per degree, counter-clockwise from ahead
 inline constexpr double kLidarRange = 4.0;  // m; a beam this long hit nothing
