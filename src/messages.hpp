@@ -93,3 +93,43 @@ struct Decision {
     float turning[kPlanners]{};
     float compute_ms[kPlanners]{};
 };
+
+// The 3D rover (sim3d).
+
+/// Where the rover is, in 3D.
+struct Pose3d {
+    double time{0};
+    double x{0}, y{0}, z{0};
+    double roll{0}, pitch{0}, yaw{0};
+};
+
+/// The IMU on the rover: m/s^2 (gravity included) and rad/s, in the rover's frame.
+struct Imu3d {
+    double time{0};
+    double accel[3]{};
+    double gyro[3]{};
+};
+
+inline constexpr int kLidarRings = 16;
+inline constexpr int kLidarBeams = 360;
+inline constexpr int kLidarPoints = kLidarRings * kLidarBeams;
+inline constexpr double kLidar3dRange = 15.0; // m
+
+/// One turn of the 3D lidar: points in the world frame, NaN where a beam hit nothing.
+/// Point k is ring k / kLidarBeams, beam k % kLidarBeams.
+struct Points {
+    double time{0};
+    double x{0}, y{0}, z{0}, yaw{0}; // where the lidar was
+    float px[kLidarPoints]{}, py[kLidarPoints]{}, pz[kLidarPoints]{};
+};
+
+inline constexpr int kElevationCells = 160;
+
+/// A height map: cell (i, j) covers x in [origin_x + i * resolution, ...), row j in y.
+/// NaN where the height is unknown.
+struct Elevation {
+    double time{0};
+    double origin_x{-8}, origin_y{-8}, resolution{0.1};
+    std::int32_t width{kElevationCells}, height{kElevationCells};
+    float h[kElevationCells * kElevationCells]{};
+};

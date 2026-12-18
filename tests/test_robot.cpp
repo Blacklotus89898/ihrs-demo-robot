@@ -2,8 +2,12 @@
 #include "../src/planning.hpp"
 #include "../src/robot.hpp"
 #include "../src/world.hpp"
+#include "../src/lidar3d.hpp"
+#include "../src/terrain.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 #include <cstdio>
 #include <numbers>
 #include <cstdlib>
@@ -150,4 +154,62 @@ int main() {
     left.y[1] = 1.0F;
     CHECK(follow(left, Odom{}).turn_rate > 0);
     std::printf("planning ok\n");
+
+    // The hills: finite everywhere, gentle at the route, a ridge too steep to cross on the
+    // first leg and a way around it on the far one.
+    const double half = kTerrainSize / 2;
+    double top = 0;
+    for (double y = -half; y <= half; y += 0.05) {
+        for (double x = -half; x <= half; x += 0.05) {
+            CHECK(std::isfinite(terrain_height(x, y)) && terrain_height(x, y) >= 0);
+            top = std::max(top, world_height(x, y));
+        }
+    }
+    CHECK(top < kTerrainTop);
+    const double degree = std::numbers::pi / 180;
+    for (const auto& p : kTerrainRoute) {
+        for (double dy = -0.5; dy <= 0.5; dy += 0.1) {
+            for (double dx = -0.5; dx <= 0.5; dx += 0.1) {
+                CHECK(terrain_slope(p[0] + dx, p[1] + dy) < 10 * degree);
+            }
+        }
+    }
+    double steepest = 0;
+    for (double x = 0; x <= 6; x += 0.05) {
+        steepest = std::max(steepest, terrain_slope(x, 0));
+    }
+    CHECK(steepest > 30 * degree);
+    for (double x = 0; x <= 6; x += 0.05) {
+        CHECK(terrain_slope(x, 5) < 25 * degree);
+    }
+    const std::vector<float> samples = terrain_samples();
+    CHECK(samples.size() == static_cast<std::size_t>(kTerrainSamples * kTerrainSamples));
+    for (const int i : {0, 37, 80, 160}) {
+        for (const int j : {0, 81, 160}) {
+            CHECK(samples[static_cast<std::size_t>(j * kTerrainSamples + i)] ==
+                  static_cast<float>(terrain_height(-half + 0.1 * i, -half + 0.1 * j)));
+        }
+    }
+    for (const Rock& r : terrain_rocks()) {
+        CHECK(world_height(r.x, r.y) > terrain_height(r.x, r.y) + 0.9 * r.height);
+    }
+    std::printf("terrain ok\n");
+
+    // The 3D lidar: rings from -15 to +15 degrees, unit rays, a miss is NaN.
+    double ray[3];
+    lidar_ray(0, 0, ray);
+    CHECK(std::abs(std::asin(ray[2]) + 15 * degree) < 1e-9 && ray[0] > 0);
+    lidar_ray(kLidarRings - 1, 90, ray);
+    CHECK(std::abs(std::asin(ray[2]) - 15 * degree) < 1e-9 && ray[1] > 0);
+    CHECK(std::abs(std::hypot(ray[0], ray[1], ray[2]) - 1) < 1e-12);
+    const double origin[3] = {1, 2, 3};
+    const double dir[3] = {0, 0, -1};
+    float px = 0;
+    float py = 0;
+    float pz = 0;
+    ray_to_point(origin, dir, -1, px, py, pz);
+    CHECK(std::isnan(px) && std::isnan(py) && std::isnan(pz));
+    ray_to_point(origin, dir, 2, px, py, pz);
+    CHECK(px == 1.0F && py == 2.0F && pz == 1.0F);
+    std::printf("lidar ok\n");
 }
