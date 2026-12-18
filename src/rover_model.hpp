@@ -26,6 +26,8 @@ inline std::string rover_mjcf() {
     <texture name="grid" type="2d" builtin="checker" width="512" height="512"
              rgb1=".55 .5 .4" rgb2=".5 .45 .36"/>
     <material name="ground" texture="grid" texrepeat="16 16" texuniform="true"/>
+    <texture name="sky" type="skybox" builtin="gradient" width="256" height="256"
+             rgb1=".55 .7 .9" rgb2=".15 .2 .3"/>
   </asset>
   <worldbody>
     <light directional="true" pos="0 0 10" dir="0.3 0.2 -1"/>
@@ -58,9 +60,11 @@ inline std::string rover_mjcf() {
     for (const auto& w : wheels) {
         std::snprintf(line, sizeof line,
                       "      <body name=\"wheel_%s\" pos=\"%g %g %g\">\n"
-                      "        <joint name=\"%s\" type=\"hinge\" axis=\"0 1 0\" damping=\"0.05\"/>\n"
+                      "        <joint name=\"%s\" type=\"hinge\" axis=\"0 1 0\" "
+                      "damping=\"0.05\"/>\n"
                       "        <geom type=\"cylinder\" size=\"%g 0.04\" euler=\"90 0 0\" "
-                      "mass=\"1\" group=\"1\" friction=\"1.2 0.02 0.001\" rgba=\".15 .15 .15 1\"/>\n"
+                      "mass=\"1\" group=\"1\" friction=\"1.2 0.02 0.001\" "
+                      "rgba=\".15 .15 .15 1\"/>\n"
                       "      </body>\n",
                       w.name, w.x, w.y, -kChassisLift, w.name, kWheelRadius);
         xml += line;

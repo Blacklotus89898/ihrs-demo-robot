@@ -3,9 +3,15 @@
 // has: its 3D pose, a 6-axis IMU, a 3D lidar and the true height map.
 //
 // Steps of 5 ms of simulated time, as fast as /sim_speed asks: 1 is real time, 0 paused.
+//
+// Usage: sim3d [--view [picture.bmp]]   --view opens a 3D window that follows the rover, and
+//                                        saves its last frame to the picture when it ends
 #include "lidar3d.hpp"
 #include "link.hpp"
 #include "rover_model.hpp"
+#ifdef SIM3D_VIEW
+#include "view3d.hpp"
+#endif
 
 #include <mujoco/mujoco.h>
 
@@ -13,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -67,7 +74,8 @@ public:
 
     /// The ground MuJoCo collides with must be the one terrain_height() describes.
     void check_terrain() const {
-        for (const auto& [x, y] : {std::pair{3.0, -2.0}, std::pair{-4.0, 2.5}, std::pair{6.0, 5.0}}) {
+        const std::pair<double, double> probes[] = {{3.0, -2.0}, {-4.0, 2.5}, {6.0, 5.0}};
+        for (const auto& [x, y] : probes) {
             const mjtNum from[3] = {x, y, 10};
             const mjtNum down[3] = {0, 0, -1};
             const mjtNum d = mj_ray(model_, data_, from, down, kWorldOnly, 1, -1, nullptr, nullptr);
@@ -134,9 +142,24 @@ public:
             advance();
         }
         clock_.publish({time(), speed_});
+#ifdef SIM3D_VIEW
+        if (view_ != nullptr && ++updates_ % 7 == 0) {
+            draw();
+        }
+#endif
     }
 
     static constexpr double kMaxSpeed = 4.0;
+
+#ifdef SIM3D_VIEW
+    /// Opens the 3D window; it is drawn about 30 times per real second.
+    void open_view() { view_ = std::make_unique<View3d>(world_.model_, rover_); }
+    void save_view(const std::string& path) {
+        if (view_ != nullptr) {
+            view_->save(path);
+        }
+    }
+#endif
 
 private:
     static constexpr double kStep = 0.005;         // s, the model's timestep
@@ -177,6 +200,26 @@ private:
             elevation_out_.publish(*elevation_);
         }
     }
+
+#ifdef SIM3D_VIEW
+    void draw() {
+        const mjtNum* q = world_.data_->qpos;
+        double roll = 0;
+        double pitch = 0;
+        double yaw = 0;
+        euler_of(q + 3, roll, pitch, yaw);
+        char speed[16] = "PAUSED";
+        if (speed_ != 0) {
+            std::snprintf(speed, sizeof speed, "x%g", speed_);
+        }
+        char text[160];
+        std::snprintf(text, sizeof text, "t %.1f s  %s  roll %.0f  pitch %.0f deg", time(), speed,
+                      roll * 180 / std::numbers::pi, pitch * 180 / std::numbers::pi);
+        if (!view_->frame(world_.data_, text)) {
+            g_executor->stop(); // the window was closed
+        }
+    }
+#endif
 
     void publish_state() {
         const mjData* d = world_.data_;
@@ -250,14 +293,37 @@ private:
     Output<Elevation> elevation_out_;
     Input<Twist> cmd_;
     Input<SimSpeed> speed_in_;
+#ifdef SIM3D_VIEW
+    std::unique_ptr<View3d> view_;
+    long updates_ = 0;
+#endif
 };
 
-int main() {
+int main(int argc, char** argv) {
+    const bool view = argc > 1 && std::string(argv[1]) == "--view";
+    const std::string picture = view && argc > 2 ? argv[2] : "";
+    if (argc > 1 && !view) {
+        std::fprintf(stderr, "usage: sim3d [--view [picture.bmp]]\n");
+        return 2;
+    }
     try {
         ihrs::core::Context ctx;
         ihrs::core::Executor exec(ctx);
         Sim3d sim(ctx.create_node("sim3d"));
+        if (view) {
+#ifdef SIM3D_VIEW
+            sim.open_view();
+#else
+            std::fprintf(stderr, "sim3d: built without SDL2, so without --view\n");
+            return 2;
+#endif
+        }
         run(exec, sim, 200);
+#ifdef SIM3D_VIEW
+        if (!picture.empty()) {
+            sim.save_view(picture);
+        }
+#endif
     } catch (const std::exception& e) {
         std::fprintf(stderr, "sim3d: %s\n", e.what());
         return 1;

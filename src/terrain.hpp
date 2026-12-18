@@ -30,8 +30,10 @@ inline double terrain_height(double x, double y) {
     struct Hill {
         double x, y, height, width;
     };
-    static constexpr Hill kHills[] = {
-        {-4.0, 2.5, 0.9, 1.6}, {-1.0, -5.0, 1.1, 1.7}, {-5.0, -5.0, 0.7, 1.3}, {2.5, 7.5, 0.8, 1.4}};
+    static constexpr Hill kHills[] = {{-4.0, 2.5, 0.9, 1.6},
+                                      {-1.0, -5.0, 1.1, 1.7},
+                                      {-5.0, -5.0, 0.7, 1.3},
+                                      {2.5, 7.5, 0.8, 1.4}};
     double h = 0.15 + 0.15 * std::sin(0.7 * x) * std::cos(0.5 * y); // gentle rolling
     for (const Hill& hill : kHills) {
         const double d2 = (x - hill.x) * (x - hill.x) + (y - hill.y) * (y - hill.y);

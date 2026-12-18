@@ -15,7 +15,9 @@ for topic in /odom /imu /clock /pose3d /imu3d /points /elevation_true; do
   grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
 done
 
-speed() { "$ihrs" topic pub /sim_speed "$1" --as f64 --segment /robot_sim_speed --count 1 >/dev/null; }
+speed() {
+  "$ihrs" topic pub /sim_speed "$1" --as f64 --segment /robot_sim_speed --count 1 >/dev/null
+}
 odom() { "$ihrs" topic echo /odom --as f64x6 --count 1 | tail -1; } # time x y heading speed turn
 clock() { "$ihrs" topic echo /clock --as f64x2 --count 1 | tail -1 | cut -d' ' -f1; }
 scans() { "$ihrs" topic list | awk '$1 == "/points" { print $5 }'; } # samples sent so far
