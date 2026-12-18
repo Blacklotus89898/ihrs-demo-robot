@@ -1,4 +1,5 @@
 #include "../src/mapping.hpp"
+#include "../src/planning.hpp"
 #include "../src/robot.hpp"
 #include "../src/world.hpp"
 
@@ -95,4 +96,58 @@ int main() {
     CHECK(cell_at(map, 1.0, 1.0) == kUnknown);          // inside the pillar: never seen
     CHECK(cell_at(map, 3.5, 3.5) == kUnknown);          // outside the map
     std::printf("map ok\n");
+
+    // Each planner, on that map, from one corner to the other: around the pillar, never
+    // closer to it than the robot's size.
+    const Terrain terrain = terrain_of(map);
+    for (int id = 0; id < kPlanners; ++id) {
+        const Vector2 from(2, 0);
+        const Vector2 to(0, 2);
+        const auto path = run_planner(static_cast<PlannerId>(id), terrain, from, to, 1);
+        CHECK(path.size() >= 3); // not straight: the pillar is in the way
+        CHECK(path.front().isApprox(from) && path.back().isApprox(to));
+        for (std::size_t i = 1; i < path.size(); ++i) {
+            for (double f = 0; f <= 1; f += 0.01) {
+                const Vector2 p = path[i - 1] + (path[i] - path[i - 1]) * f;
+                CHECK((p - Vector2(1, 1)).norm() > 0.35 + kRobotRadius);
+            }
+        }
+        const Path m = to_message(static_cast<PlannerId>(id), 1, 0, path, 2.0, terrain);
+        CHECK(m.count >= 3 && m.count <= kMaxPath);
+        CHECK(m.length > 2.9 && m.length < 4.5);
+        CHECK(m.clearance > 0.0 && m.turning > 0.0);
+        std::printf("%-4s %.2f m, %.2f m clear, %.1f rad\n", kPlannerNames[id],
+                    static_cast<double>(m.length), static_cast<double>(m.clearance),
+                    static_cast<double>(m.turning));
+    }
+
+    // Choosing: the cheapest, but no switching for a small gain.
+    Path a{};
+    a.count = 2;
+    a.length = 3.0F;
+    a.clearance = 0.5F;
+    Path b = a;
+    b.length = 2.9F;
+    Path none{};
+    const Path* const both[kPlanners] = {&a, &b, &none, nullptr};
+    CHECK(choose(both, -1) == 1); // cheapest
+    CHECK(choose(both, 0) == 0);  // 0.1 m cheaper is not enough to switch
+    b.length = 2.0F;
+    CHECK(choose(both, 0) == 1);
+    b.clearance = 0.05F; // shorter but close to a wall: 1.2 m of penalty
+    CHECK(cost_of(b) > cost_of(a) && choose(both, -1) == 0);
+    const Path* const empty[kPlanners] = {&none, nullptr, nullptr, nullptr};
+    CHECK(choose(empty, 0) == -1);
+
+    // Following: ahead goes straight, a path to the left turns left.
+    Path ahead{};
+    ahead.count = 2;
+    ahead.x[1] = 1.0F;
+    const Twist go = follow(ahead, Odom{});
+    CHECK(go.speed > 0.5 && std::abs(go.turn_rate) < 1e-9);
+    Path left = ahead;
+    left.x[1] = 0.0F;
+    left.y[1] = 1.0F;
+    CHECK(follow(left, Odom{}).turn_rate > 0);
+    std::printf("planning ok\n");
 }

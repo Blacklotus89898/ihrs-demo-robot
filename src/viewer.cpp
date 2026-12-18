@@ -1,5 +1,7 @@
-// Draws the map, the lidar's latest hits, the robot, its trail and the goals it was sent to.
+// Draws the map, the lidar's latest hits, the robot, its trail, the goals it was sent to,
+// every planner's path (the chosen one bold) and, on the right, why it was chosen.
 // Usage: viewer [picture.bmp]   saves the last frame when it ends
+#include "font.hpp"
 #include "link.hpp"
 #include "messages.hpp"
 #include "world.hpp"
@@ -12,6 +14,7 @@
 #include <cstddef>
 #include <deque>
 #include <cstdint>
+#include <cstdio>
 #include <map>
 #include <numbers>
 #include <stdexcept>
@@ -28,7 +31,13 @@ public:
               current_ = g.waypoint;
           }, ihrs::ipc::Start::Latest),
           map_in_(node, "/map", [this](const Map& m) { map_ = m; }, ihrs::ipc::Start::Latest),
-          scan_in_(node, "/scan", [this](const Scan& s) { scan_ = s; }) {}
+          scan_in_(node, "/scan", [this](const Scan& s) { scan_ = s; }),
+          decision_in_(node, "/decision", [this](const Decision& d) { decision_ = d; },
+                       ihrs::ipc::Start::Latest),
+          paths_in_{{node, kPlannerTopics[kAStar], [this](const Path& p) { store(p); }},
+                    {node, kPlannerTopics[kPrm], [this](const Path& p) { store(p); }},
+                    {node, kPlannerTopics[kRrt], [this](const Path& p) { store(p); }},
+                    {node, kPlannerTopics[kRrtStar], [this](const Path& p) { store(p); }}} {}
 
     void on_update(double) override {
         SDL_Event event;
@@ -74,6 +83,7 @@ public:
             index == current_ ? color(255, 190, 60) : color(90, 98, 115);
             disc(p.first, p.second, 0.07);
         }
+        draw_paths();
         color(60, 130, 220);
         for (std::size_t i = 1; i < trail_.size(); ++i) {
             line(trail_[i - 1].first, trail_[i - 1].second, trail_[i].first, trail_[i].second);
@@ -89,10 +99,126 @@ public:
             line(robot_.x + ox, robot_.y + oy, robot_.x + ox + 0.14 * std::cos(robot_.theta),
                  robot_.y + oy + 0.14 * std::sin(robot_.theta));
         }
+        draw_panel();
     }
+
+    static constexpr int kView = 600;  // pixels: the 4 x 4 m room
+    static constexpr int kPanel = 330; // pixels: the decision, right of the room
 
 private:
     static constexpr double kScale = 150; // pixels per metre
+    static constexpr Uint8 kColors[kPlanners][3] = {
+        {255, 150, 50}, {180, 120, 255}, {60, 210, 230}, {255, 95, 170}};
+
+    void store(const Path& p) {
+        if (p.planner >= 0 && p.planner < kPlanners) {
+            paths_[p.planner] = p;
+        }
+    }
+
+    /// The paths to the current goal: the others thin and dim, the chosen one bold on top.
+    void draw_paths() const {
+        for (int i = 0; i < kPlanners; ++i) {
+            if (i != decision_.winner && paths_[i].waypoint == decision_.waypoint) {
+                const Uint8* c = kColors[i];
+                color(static_cast<Uint8>(c[0] * 2 / 3), static_cast<Uint8>(c[1] * 2 / 3),
+                      static_cast<Uint8>(c[2] * 2 / 3));
+                polyline(paths_[i], 0.0F);
+            }
+        }
+        const int w = decision_.winner;
+        if (w >= 0 && w < kPlanners && paths_[w].waypoint == decision_.waypoint) {
+            color(kColors[w][0], kColors[w][1], kColors[w][2]);
+            for (float offset = -2; offset <= 2; offset += 1) {
+                polyline(paths_[w], offset);
+            }
+        }
+    }
+
+    void polyline(const Path& p, float offset) const {
+        for (int k = 1; k < p.count; ++k) {
+            SDL_RenderDrawLineF(renderer_, px(p.x[k - 1]) + offset, py(p.y[k - 1]),
+                                px(p.x[k]) + offset, py(p.y[k]));
+            SDL_RenderDrawLineF(renderer_, px(p.x[k - 1]), py(p.y[k - 1]) + offset, px(p.x[k]),
+                                py(p.y[k]) + offset);
+        }
+    }
+
+    /// Each planner's score, the choice, and how the score is made.
+    void draw_panel() const {
+        const SDL_Rect panel{kView, 0, kPanel, kView};
+        color(26, 28, 36);
+        SDL_RenderFillRect(renderer_, &panel);
+        const int x = kView + 14;
+        color(230, 232, 240);
+        text(x, 16, "DECISION", 3);
+        char buf[64];
+        const int w = decision_.winner;
+        std::snprintf(buf, sizeof buf, "WAYPOINT %d", decision_.waypoint);
+        color(150, 156, 175);
+        text(x, 52, buf);
+        if (w >= 0 && w < kPlanners) {
+            color(kColors[w][0], kColors[w][1], kColors[w][2]);
+            std::snprintf(buf, sizeof buf, "FOLLOWING %s", kPlannerNames[w]);
+        } else {
+            color(235, 80, 80);
+            std::snprintf(buf, sizeof buf, "NO PATH: STRAIGHT ON");
+        }
+        text(x, 74, buf);
+
+        color(150, 156, 175);
+        text(x + 14, 112, "PLAN COST  LEN  CLR   MS");
+        for (int i = 0; i < kPlanners; ++i) {
+            const int y = 136 + i * 26;
+            if (i == w) {
+                const SDL_Rect row{kView + 6, y - 5, kPanel - 12, 24};
+                color(52, 56, 70);
+                SDL_RenderFillRect(renderer_, &row);
+            }
+            const SDL_Rect swatch{x, y, 8, 14};
+            color(kColors[i][0], kColors[i][1], kColors[i][2]);
+            SDL_RenderFillRect(renderer_, &swatch);
+            if (decision_.has_path[i] != 0) {
+                std::snprintf(buf, sizeof buf, "%-4s%5.2f%5.2f%5.2f%5.1f", kPlannerNames[i],
+                              static_cast<double>(decision_.cost[i]),
+                              static_cast<double>(decision_.length[i]),
+                              static_cast<double>(decision_.clearance[i]),
+                              static_cast<double>(decision_.compute_ms[i]));
+            } else {
+                std::snprintf(buf, sizeof buf, "%-4s  NO PATH", kPlannerNames[i]);
+            }
+            i == w ? color(240, 242, 250) : color(170, 176, 195);
+            text(x + 14, y, buf);
+        }
+
+        color(110, 116, 135);
+        int y = 260;
+        for (const char* line :
+             {"LOWEST COST WINS:", "COST = LENGTH (M)", "  + 0.15 X TURNS (RAD)", "  + 6 X (0.25 - CLR)",
+              "  + 2 X PLANNING (S)", "SWITCHES ONLY IF 10%", "AND 0.15 CHEAPER.", "",
+              "CLR: ROBOT EDGE TO", "NEAREST WALL (M)"}) {
+            text(x, y, line);
+            y += 22;
+        }
+    }
+
+    /// Text at a pixel position, in `scale`-sized pixels.
+    void text(int x, int y, const char* s, int scale = 2) const {
+        for (; *s != '\0'; ++s, x += 6 * scale) {
+            const Glyph* g = glyph_of(*s);
+            if (g == nullptr) {
+                continue;
+            }
+            for (int r = 0; r < 7; ++r) {
+                for (int c = 0; c < 5; ++c) {
+                    if ((g->rows[r] >> (4 - c) & 1) != 0) {
+                        const SDL_Rect dot{x + c * scale, y + r * scale, scale, scale};
+                        SDL_RenderFillRect(renderer_, &dot);
+                    }
+                }
+            }
+        }
+    }
 
     /// Free cells dark, occupied ones light, unknown ones not drawn.
     void draw_map() const {
@@ -153,16 +279,21 @@ private:
     Input<Goal> goal_;
     Input<Map> map_in_;
     Input<Scan> scan_in_;
+    Decision decision_{};
+    Path paths_[kPlanners]{};
+    Input<Decision> decision_in_;
+    Input<Path> paths_in_[kPlanners];
 };
 
 int main(int argc, char** argv) {
-    constexpr int kSize = 600; // 4 x 4 metres
+    constexpr int kWidth = Viewer::kView + Viewer::kPanel;
+    constexpr int kHeight = Viewer::kView;
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::cerr << "SDL: " << SDL_GetError() << "\n";
         return 1;
     }
     SDL_Window* window = SDL_CreateWindow("ihrs demo robot", SDL_WINDOWPOS_CENTERED,
-                                          SDL_WINDOWPOS_CENTERED, kSize, kSize, 0);
+                                          SDL_WINDOWPOS_CENTERED, kWidth, kHeight, 0);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, 0) : nullptr;
     if (renderer == nullptr) {
         std::cerr << "SDL: " << SDL_GetError() << "\n";
@@ -176,7 +307,7 @@ int main(int argc, char** argv) {
         if (argc > 1) {
             viewer.draw();
             SDL_Surface* picture =
-                SDL_CreateRGBSurfaceWithFormat(0, kSize, kSize, 32, SDL_PIXELFORMAT_ARGB8888);
+                SDL_CreateRGBSurfaceWithFormat(0, kWidth, kHeight, 32, SDL_PIXELFORMAT_ARGB8888);
             SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, picture->pixels,
                                  picture->pitch);
             SDL_SaveBMP(picture, argv[1]);

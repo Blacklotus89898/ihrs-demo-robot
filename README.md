@@ -1,22 +1,52 @@
 # ihrs demo robot
 
-A simulated two-wheeled robot that drives around a square in a room, and maps the room with its lidar. Its parts are separate programs
-that talk through shared memory with [InHouseROS](https://github.com/Blacklotus89898/InHouseROS).
+A simulated two-wheeled robot that crosses a room from corner to corner, maps it with its
+lidar, and plans its way around the obstacles with four planners at once: A*, PRM, RRT and
+RRT*. An arbiter scores their paths and picks the one to follow. Its parts are separate
+programs that talk through shared memory with
+[InHouseROS](https://github.com/Blacklotus89898/InHouseROS).
 
-![The viewer: the map (light walls), the lidar hits (red), the robot, its trail and its waypoints](docs/viewer.png)
+![The viewer: the map, the lidar hits (red), the robot, its trail, every planner's path (the chosen one bold) and, on the right, the decision with each planner's score](docs/viewer.png)
 
 | Program | Reads | Publishes | Rate |
 | :--- | :--- | :--- | --: |
 | `sim` | `/cmd_vel` | `/odom`, `/imu`; `/scan` (360 beams, 4 m) | 200 Hz; 10 Hz |
 | `mapper` | `/scan` | `/map` (occupancy grid, 5 cm cells, from `ihrs::algo`) | 2 Hz |
-| `controller` | `/odom`, `/goal` | `/cmd_vel_auto` | 50 Hz |
+| `path_planner astar` (also `prm`, `rrt`, `rrtstar`) | `/odom`, `/goal`, `/map` | `/path_astar` (`/path_prm`, …) | every 1 s and at each new goal |
+| `arbiter` | the four `/path_*`, `/goal` | `/path` (the chosen one), `/decision` (all scores) | 5 Hz |
+| `controller` | `/odom`, `/goal`, `/path` | `/cmd_vel_auto` | 50 Hz |
 | `mux` | `/cmd_vel_auto`, `/teleop` | `/cmd_vel` | 50 Hz |
 | `teleop` | the keyboard | `/teleop` | 20 Hz while driving |
 | `planner` | `/odom` | `/goal` | at each waypoint |
-| `viewer` (needs SDL2) | `/odom`, `/goal`, `/map`, `/scan` | | 60 Hz |
+| `viewer` (needs SDL2) | `/odom`, `/goal`, `/map`, `/scan`, `/path_*`, `/decision` | | 60 Hz |
 
 Start them in any order. Kill any of them, start it again, and the robot carries on; without
-the controller it stops after 0.3 s.
+the controller it stops after 0.3 s, and without the arbiter it drives straight at the goal.
+
+## How the robot decides
+
+Each planner plans from the robot to the goal on the map, with obstacles grown by the
+robot's radius plus 12 cm. Each path gets a cost, in metres:
+
+```
+cost = length + 0.15 x turning (rad) + 6 x max(0, 0.25 - clearance) + 2 x planning time (s)
+```
+
+Clearance is the distance from the robot's edge to the nearest wall along the path. The
+lowest cost wins; the arbiter switches only when another path is cheaper by 10% and by
+0.15 m, so the robot does not hesitate between nearly equal paths. It prints each choice
+with every planner's score:
+
+```
+waypoint 1: following RRT* (cost 3.78)
+  A*    cost  5.66 = 3.24 m, 0.08 m clear,  9.1 rad of turns,   0.2 ms
+  PRM   cost  4.21 = 3.03 m, 0.08 m clear,  1.1 rad of turns,   1.5 ms
+  RRT   cost  7.05 = 4.06 m, 0.08 m clear, 13.1 rad of turns,   0.0 ms
+  RRT*  cost  3.78 = 2.70 m, 0.10 m clear,  1.0 rad of turns,   1.9 ms  <- chosen
+```
+
+What to expect: A* (8-connected grid) finds a short path but zigzags; RRT is fastest and
+wanders; PRM and RRT* are the smoothest and usually win. Near a goal, all four agree.
 
 `mux` follows the keyboard while `teleop` keeps sending, and the controller otherwise. In
 `build/teleop`, press `t` to take control, `w`/`s`/`a`/`d` or the arrow keys to drive, space
@@ -27,13 +57,13 @@ to stop, and `t` again to give control back.
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.7.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.8.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
 
-`./watch.sh` does the same inside tmux, shows the latest values of every topic, and has a
-`teleop` pane at the bottom.
+`./watch.sh` does the same inside tmux, with the arbiter's decisions in their own pane, the
+latest values of every topic, and a `teleop` pane at the bottom.
 
 In another terminal:
 
@@ -45,8 +75,9 @@ ihrs topic echo /odom --as f64x6   # time, x, y, heading, speed, turn rate
 ihrs topic pub /teleop 0.3 0 --as f64x2 --segment /robot_teleop   # drive without teleop
 ```
 
-`ctest --test-dir build` checks the steering, drives a lap while the controller, the mux and
-the simulator are killed with `kill -9` and restarted, and drives with `teleop` through a pipe.
+`ctest --test-dir build` checks the steering, the map and each planner's path around the
+pillar, drives a lap while the arbiter, the controller, the mux and the simulator are killed
+with `kill -9` and restarted, and drives with `teleop` through a pipe.
 
 What building this showed about InHouseROS: [docs/findings.md](docs/findings.md).
 

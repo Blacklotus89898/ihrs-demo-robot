@@ -1,4 +1,4 @@
-// Sends the robot around a square.
+// Sends the robot from corner to corner, crossing the room twice per lap.
 // Usage: planner [laps]   (default: until Ctrl+C)
 #include "link.hpp"
 #include "robot.hpp"
@@ -24,7 +24,8 @@ public:
     void on_init() override { goal_.publish(route_.goal()); }
 
 private:
-    Route route_{{{2, 0}, {2, 2}, {0, 2}, {0, 0}}};
+    // The diagonals pass through the pillar in the middle: the path planners go around.
+    Route route_{{{2, 0}, {0, 2}, {2, 2}, {0, 0}}};
     Output<Goal> goal_;
     Input<Odom> odom_;
 };

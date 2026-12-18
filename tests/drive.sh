@@ -4,7 +4,7 @@
 set -euo pipefail
 bin="$1"
 ihrs="$(dirname "$0")/../.deps/install/bin/ihrs"
-trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "${log:-}"' EXIT
 
 echo "== Ctrl+C on a program that runs at 1 Hz"
 "$bin/planner" & planner=$!
@@ -23,16 +23,27 @@ sleep 0.5
 sleep 0.5
 "$bin/mux" & mux=$!
 "$bin/mapper" &
+for algo in astar prm rrt rrtstar; do "$bin/path_planner" "$algo" & done
+log="$(mktemp)"
+"$bin/arbiter" >"$log" & arbiter=$!
 sleep 0.5
 "$bin/sim" & sim=$!
 sleep 2
 
 list="$("$ihrs" topic list)"
 echo "$list"
-for topic in /odom /imu /scan /map /cmd_vel /cmd_vel_auto /goal; do
+for topic in /odom /imu /scan /map /cmd_vel /cmd_vel_auto /goal \
+  /path_astar /path_prm /path_rrt /path_rrtstar /path /decision; do
   grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
 done
 
+grep -q "following" "$log" || { echo "the arbiter chose no path"; cat "$log"; exit 1; }
+grep -m1 -A4 "following" "$log"
+
+echo "== killing the arbiter: the controller drives straight at the goal meanwhile"
+kill -9 "$arbiter"; sleep 1
+"$bin/arbiter" >/dev/null &
+sleep 1
 echo "== killing the controller"
 kill -9 "$controller"; sleep 1
 "$bin/controller" &

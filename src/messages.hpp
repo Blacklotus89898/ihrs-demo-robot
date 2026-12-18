@@ -48,3 +48,37 @@ struct Map {
     std::int32_t width{0}, height{0};
     std::uint8_t cell[kMapCells * kMapCells]{};
 };
+
+/// The planners, in the order of the arrays below.
+enum PlannerId : std::int32_t { kAStar, kPrm, kRrt, kRrtStar, kPlanners };
+inline constexpr const char* kPlannerNames[kPlanners] = {"A*", "PRM", "RRT", "RRT*"};
+inline constexpr const char* kPlannerTopics[kPlanners] = {"/path_astar", "/path_prm",
+                                                          "/path_rrt", "/path_rrtstar"};
+
+inline constexpr int kMaxPath = 128;
+
+/// A planner's way to a goal, with what it measured about it. count == 0: no path found.
+struct Path {
+    double time{0};          // odometry time it was planned at
+    std::int32_t planner{0}; // PlannerId
+    std::int32_t waypoint{0};
+    std::int32_t count{0};
+    float compute_ms{0};
+    float length{0};    // m
+    float clearance{0}; // m from the robot's edge to the nearest obstacle in the map
+    float turning{0};   // rad, all turns added up
+    float x[kMaxPath]{}, y[kMaxPath]{};
+};
+
+/// What the arbiter chose, and why. Lower cost is better.
+struct Decision {
+    double time{0};
+    std::int32_t waypoint{0};
+    std::int32_t winner{-1}; // PlannerId, or -1: no path, drive straight at the goal
+    std::int32_t has_path[kPlanners]{};
+    float cost[kPlanners]{};
+    float length[kPlanners]{};
+    float clearance[kPlanners]{};
+    float turning[kPlanners]{};
+    float compute_ms[kPlanners]{};
+};
