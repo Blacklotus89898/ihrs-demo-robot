@@ -34,5 +34,10 @@ printf 't' >&3 # give control back; no controller runs, so the robot stops
 sleep 1.5
 expect "released" 'v > -0.02 && v < 0.02'
 printf 'q' >&3
-wait %3 2>/dev/null || true
+sleep 0.5
+
+# Without teleop, `ihrs topic pub` drives the robot the same way.
+"$ihrs" topic pub /teleop 0.3 0 --as f64x2 --segment /robot_teleop --rate 20 &
+sleep 1.5
+expect "ihrs topic pub" 'v > 0.27 && v < 0.33'
 echo "teleop ok"
