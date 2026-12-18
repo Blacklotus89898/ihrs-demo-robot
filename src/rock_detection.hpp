@@ -45,15 +45,15 @@ inline Rocks rocks_from_truth(const Rocks& truth) {
 /// level within 0.3 m). Confirming a rock gives it the next id and places it at the mean of the
 /// points on it (afresh when a turn's points are 6 cm off it: seeing one side leans by 3 cm at
 /// most). A candidate judged 3 times without that is dropped. Rays passing through a
-/// rock's place, 3 turns in a row, forget it, and its place is then ignored: the height map
-/// never lowers a cell, so the rock's mark stays there.
+/// rock's place in 3 turns, with no sighting between, forget it, and its place is then
+/// ignored: the height map never lowers a cell, so the rock's mark stays there.
 class RockTracker {
 public:
     static constexpr double kMatch = 0.2;       // m: a seed this close is the same rock
     static constexpr double kSeedRise = 0.03;   // m above the ground level: a seed point
     static constexpr double kSeedRange = 4.0;   // m from the lidar, horizontally
     static constexpr int kMaxSeeds = 20;        // new candidates per turn, at most
-    static constexpr int kForgetScans = 3;      // turns in a row of rays through it to forget it
+    static constexpr int kForgetScans = 3;      // turns of rays through it, unseen between
     static constexpr int kMaxLooks = 3;         // judged turns for a candidate to confirm
     static constexpr double kInner = 0.14;      // m: points this close may be on the rock
     static constexpr double kGroundFrom = 0.16; // m: the ground ring, from here...
@@ -132,7 +132,7 @@ private:
         double height = 0; // m above the ground, from the points on it
         double sum_x = 0, sum_y = 0;
         int points = 0;     // raised points on it so far
-        int bare_scans = 0; // turns in a row with rays through its place
+        int bare_scans = 0; // turns with rays through its place since it was last seen
         int looks = 0;      // judged turns while a candidate
     };
 

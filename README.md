@@ -189,7 +189,8 @@ they are `/rocks_true` minus those in the bin. From the sensors, the rover has t
 - A plane fitted to the raw points on the ground around that place, 16 to 40 cm out, decides:
   points standing 2 cm above it, less than 16 cm apart, are a rock, placed at their mean
   (within 5 cm of its true centre). Steep ground and the edges of boulders are not judged.
-- Lidar rays passing through a rock's place, 3 turns in a row, forget it: it was picked up.
+- Lidar rays passing through a rock's place, in 3 turns with no sighting between, forget it:
+  it was picked up.
 - `elevation_mapper` leaves out points within 1 m of the lidar: rocks carried in the gripper or
   the bin would otherwise leave marks along the track.
 
