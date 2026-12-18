@@ -1,6 +1,7 @@
 // The rover on hills, simulated by MuJoCo. Takes the same speed commands as `sim` and publishes
 // the same /odom, /imu and /clock, so the 2D programs work with it, plus what only a 3D rover
-// has: its 3D pose, a 6-axis IMU, a 3D lidar and the true height map.
+// has: its 3D pose, a 6-axis IMU, a 3D lidar and the true height map. Its arm follows /arm_cmd
+// and reports /arm_state; /rocks_true says where the loose rocks are.
 //
 // Steps of 5 ms of simulated time, as fast as /sim_speed asks: 1 is real time, 0 paused.
 //
@@ -58,10 +59,14 @@ public:
                    command_time_ = time();
                }),
           speed_in_(node, "/sim_speed", [this](const SimSpeed& s) { set_speed(s.speed); },
-                    ihrs::ipc::Start::Latest) {
+                    ihrs::ipc::Start::Latest),
+          arm_out_(node, "/arm_state"), rocks_out_(node, "/rocks_true"),
+          arm_in_(node, "/arm_cmd", [this](const ArmCommand& c) { world_.apply_arm(c); }) {
         world_.check_terrain();
         publish_state();
         elevation_out_.publish(*elevation_);
+        arm_out_.publish(world_.arm_state()); // teleop can start from it even when paused
+        rocks_out_.publish(world_.rocks());
     }
 
     /// Called 200 times per real second: as many 5 ms steps as the speed asks for.
@@ -95,6 +100,8 @@ private:
     static constexpr double kCommandTimeout = 0.3; // simulated s
     static constexpr long kStepsPerScan = 20;      // 10 Hz
     static constexpr long kStepsPerMap = 200;      // 1 Hz
+    static constexpr long kStepsPerArm = 4;        // 50 Hz
+    static constexpr long kStepsPerRocks = 100;    // 2 Hz
 
     [[nodiscard]] double time() const { return world_.data_->time; }
 
@@ -123,6 +130,12 @@ private:
         publish_state();
         if (steps_ % kStepsPerScan == 0) {
             scan();
+        }
+        if (steps_ % kStepsPerArm == 0) {
+            arm_out_.publish(world_.arm_state());
+        }
+        if (steps_ % kStepsPerRocks == 0) {
+            rocks_out_.publish(world_.rocks());
         }
         if (steps_ % kStepsPerMap == 0) {
             elevation_->time = time();
@@ -222,6 +235,9 @@ private:
     Output<Elevation> elevation_out_;
     Input<Twist> cmd_;
     Input<SimSpeed> speed_in_;
+    Output<ArmState> arm_out_;
+    Output<Rocks> rocks_out_;
+    Input<ArmCommand> arm_in_;
 #ifdef SIM3D_VIEW
     std::unique_ptr<View3d> view_;
     long updates_ = 0;

@@ -72,7 +72,8 @@ inline std::string loose_rocks() {
                       "      <geom type=\"mesh\" mesh=\"rock%zu\" mass=\"%g\" group=\"0\" "
                       "contype=\"1\" conaffinity=\"5\" rgba=\".6 .52 .45 1\"/>\n"
                       "    </body>\n",
-                      k, r.x, r.y, terrain_height(r.x, r.y) + kRockHalfHeight * r.size + 0.01, k, k, r.mass);
+                      k, r.x, r.y, terrain_height(r.x, r.y) + kRockHalfHeight * r.size + 0.01, k,
+                      k, r.mass);
         xml += line;
     }
     return xml;

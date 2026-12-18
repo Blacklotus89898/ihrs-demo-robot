@@ -15,7 +15,7 @@ sleep 1.5
 list="$("$ihrs" topic list)"
 echo "$list"
 for topic in /odom /imu /clock /pose3d /imu3d /points /elevation_true \
-             /elevation /terrain; do
+             /elevation /terrain /arm_state /rocks_true; do
   grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
 done
 
@@ -48,13 +48,27 @@ hz="$("$ihrs" topic hz /points --for 2 | tail -1)"
 echo "points: $hz"
 check "lidar turns per real second" 'a > 30 && a < 50' "$(grep -Eo '[0-9.]+' <<<"$hz" | head -1)"
 
+# The arm from the terminal: straight out, fingers open.
+"$ihrs" topic pub /arm_cmd 0 0 0 0 0 0.15 --as f64x6 --segment /robot_arm_cmd --rate 20 \
+  >/dev/null & arm=$!
+sleep 1.5 # 6 simulated s at x4: enough for 2 rad at 0.8 rad/s
+kill "$arm"; wait "$arm" 2>/dev/null || true
+a="$("$ihrs" topic echo /arm_state --as f64x12 --count 1 | tail -1)" # time joints[5] opening ...
+echo "arm: $a"
+check "arm opening" 'a > 0.14' "$(cut -d' ' -f7 <<<"$a")"
+check "arm shoulder" 'a > -0.05 && a < 0.05' "$(cut -d' ' -f3 <<<"$a")"
+hz="$("$ihrs" topic hz /arm_state --for 2 | tail -1)"
+echo "arm_state: $hz"
+check "arm states per real second at x4" 'a > 150 && a < 250' \
+  "$(grep -Eo '[0-9.]+' <<<"$hz" | head -1)"
+
 speed 0; sleep 0.3
 a="$(clock)"; s="$(scans)"; sleep 0.5
 check "paused clock" 'a == b' "$a" "$(clock)"
 check "paused lidar" 'a == b' "$s" "$(scans)"
 kill -INT "$tmap" "$emap" "$sim"
 for p in "$tmap" "$emap" "$sim"; do wait "$p" || { echo "exit $? from pid $p"; exit 1; }; done
-for seg in points elevation terrain; do
+for seg in points elevation terrain arm_state rocks_true arm_cmd; do
   [ ! -e "/dev/shm/robot_$seg" ] || { echo "segment left behind: $seg"; exit 1; }
 done
 echo "ok"
