@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Drives the 3D rover at 4 times real time, then checks its topics, that it stops without
+# commands, and that a pause stops time and the lidar.
+# Usage: drive3d.sh <folder with the programs>
+set -euo pipefail
+bin="$1"
+ihrs="${IHRS:-$(dirname "$0")/../.deps/install/bin/ihrs}"
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+
+"$bin/sim3d" & sim=$!
+sleep 1
+list="$("$ihrs" topic list)"
+echo "$list"
+for topic in /odom /imu /clock /pose3d /imu3d /points /elevation_true; do
+  grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
+done
+
+speed() {
+  "$ihrs" topic pub /sim_speed "$1" --as f64 --segment /robot_sim_speed --count 1 >/dev/null
+}
+odom() { "$ihrs" topic echo /odom --as f64x6 --count 1 | tail -1; } # time x y heading speed turn
+clock() { "$ihrs" topic echo /clock --as f64x2 --count 1 | tail -1 | cut -d' ' -f1; }
+scans() { "$ihrs" topic list | awk '$1 == "/points" { print $5 }'; } # samples sent so far
+check() { # check <what> <awk condition> <values...>
+  local what="$1" cond="$2"; shift 2
+  awk -v a="${1:-}" -v b="${2:-}" "BEGIN { exit !($cond) }" || { echo "$what: $*"; exit 1; }
+  echo "$what: $*"
+}
+
+speed 4
+x0="$(odom | cut -d' ' -f2)"
+# 1 s at x4 and 0.5 m/s: about 2 m, short of the ridge at x = 3, which would flip it over.
+"$ihrs" topic pub /cmd_vel 0.5 0 --as f64x2 --segment /robot_cmd_vel --rate 50 >/dev/null & pub=$!
+sleep 1
+o="$(odom)"
+echo "odom: $o"
+grep -Eqi 'nan|inf' <<<"$o" && { echo "odom is not finite"; exit 1; }
+check "drove x0 -> x" 'b - a > 1.0' "$x0" "$(cut -d' ' -f2 <<<"$o")"
+kill "$pub"; wait "$pub" 2>/dev/null || true
+sleep 0.5
+check "speed without commands" 'a > -0.05 && a < 0.05' "$(odom | cut -d' ' -f5)"
+
+hz="$("$ihrs" topic hz /points --for 2 | tail -1)"
+echo "points: $hz"
+check "lidar turns per real second" 'a > 30 && a < 50' "$(grep -Eo '[0-9.]+' <<<"$hz" | head -1)"
+
+speed 0; sleep 0.3
+a="$(clock)"; s="$(scans)"; sleep 0.5
+check "paused clock" 'a == b' "$a" "$(clock)"
+check "paused lidar" 'a == b' "$s" "$(scans)"
+kill -INT "$sim"; wait "$sim"
+[ ! -e /dev/shm/robot_points ] || { echo "segment left behind"; exit 1; }
+echo "ok"
