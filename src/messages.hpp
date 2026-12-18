@@ -44,6 +44,10 @@ struct Detour {
     std::int32_t active{0}; // 0: back to the route
 };
 
+/// How close to its goal the rover stops and holds, in m. The route moves on at 0.4 m, so
+/// only a detour's goal is ever held.
+inline constexpr double kHoldDistance = 0.15;
+
 /// Detour goals count from here, so that they never match a route waypoint.
 inline constexpr int kDetourWaypoint = 1000;
 

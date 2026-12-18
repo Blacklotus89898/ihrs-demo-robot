@@ -7,11 +7,9 @@
 
 #include "arm.hpp"
 #include "messages.hpp"
-#include "planning.hpp"
 
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -20,19 +18,37 @@
 
 enum class Step { Idle, Approach, Above, Down, Squeeze, Lift, Deck, OverBin, Release, Stow };
 
-/// What each step is, in plain words.
+/// A short name for each step, for the viewer.
 inline const char* step_name(Step s) {
     switch (s) {
     case Step::Idle: return "idle";
-    case Step::Approach: return "driving to";
-    case Step::Above: return "reaching over";
-    case Step::Down: return "lowering the gripper onto";
-    case Step::Squeeze: return "gripping";
-    case Step::Lift: return "lifting";
-    case Step::Deck: return "swinging over the deck";
-    case Step::OverBin: return "holding over the bin";
-    case Step::Release: return "dropping in the bin";
-    case Step::Stow: return "folding the arm after";
+    case Step::Approach: return "approach";
+    case Step::Above: return "above";
+    case Step::Down: return "down";
+    case Step::Squeeze: return "squeeze";
+    case Step::Lift: return "lift";
+    case Step::Deck: return "deck";
+    case Step::OverBin: return "over bin";
+    case Step::Release: return "release";
+    case Step::Stow: return "stow";
+    }
+    return "?";
+}
+
+/// What the collector is doing at each step, in plain words, about rock `id`.
+inline std::string step_line(Step s, int id) {
+    const std::string rock = "rock " + std::to_string(id);
+    switch (s) {
+    case Step::Idle: return "idle";
+    case Step::Approach: return "driving to " + rock;
+    case Step::Above: return "reaching over " + rock;
+    case Step::Down: return "lowering the gripper onto " + rock;
+    case Step::Squeeze: return "gripping " + rock;
+    case Step::Lift: return "lifting " + rock;
+    case Step::Deck: return "carrying " + rock + " over the deck";
+    case Step::OverBin: return "holding " + rock + " over the bin";
+    case Step::Release: return "dropping " + rock + " in the bin";
+    case Step::Stow: return "folding the arm";
     }
     return "?";
 }
@@ -206,10 +222,8 @@ private:
         step_ = next;
         since_ = time;
         if (next != Step::Idle) {
-            char line[120];
-            std::snprintf(line, sizeof line, "%s rock %d (try %d)", step_name(next), target_,
-                          tries_);
-            say(line);
+            say(step_line(next, target_) + (tries_ > 1 ? " (try " + std::to_string(tries_) + ")"
+                                                        : std::string()));
         }
     }
 

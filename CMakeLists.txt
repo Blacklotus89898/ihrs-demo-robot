@@ -46,11 +46,14 @@ if(IHRS_DEMO_MUJOCO AND mujoco_FOUND)
   target_link_libraries(test_arm_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
   add_executable(test_rocks_sim tests/test_rocks_sim.cpp) # rocks from the simulated lidar
   target_link_libraries(test_rocks_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
+  add_executable(test_collect_sim tests/test_collect_sim.cpp) # a pickup, without messaging
+  target_link_libraries(test_collect_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
   # MuJoCo's headers are not ours to warn about.
   get_target_property(mujoco_includes mujoco::mujoco INTERFACE_INCLUDE_DIRECTORIES)
   target_include_directories(sim3d SYSTEM PRIVATE ${mujoco_includes})
   target_include_directories(test_arm_sim SYSTEM PRIVATE ${mujoco_includes})
   target_include_directories(test_rocks_sim SYSTEM PRIVATE ${mujoco_includes})
+  target_include_directories(test_collect_sim SYSTEM PRIVATE ${mujoco_includes})
   if(SDL2_FOUND) # the 3D window draws with OpenGL in an SDL window
     target_compile_definitions(sim3d PRIVATE SIM3D_VIEW)
     target_link_libraries(sim3d PRIVATE SDL2::SDL2)
@@ -71,6 +74,7 @@ add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE
 if(TARGET sim3d)
   add_test(NAME arm_sim COMMAND test_arm_sim)
   add_test(NAME rocks_sim COMMAND test_rocks_sim)
+  add_test(NAME collect_sim COMMAND test_collect_sim)
   add_test(NAME arm_teleop
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)

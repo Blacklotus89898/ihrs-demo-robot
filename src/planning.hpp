@@ -336,10 +336,6 @@ inline double slow_down(double roll, double pitch) {
     return std::max(0.3, 1 - 0.7 * (tilt - 10 * kDeg) / (15 * kDeg));
 }
 
-/// How close to its goal the rover stops and holds, in m. The route moves on at 0.4 m, so
-/// only a detour's goal is ever held.
-inline constexpr double kHoldDistance = 0.15;
-
 /// What the controller sends. path: a fresh path to the current goal, or nullptr. pose:
 /// the rover's tilt on the hills, or nullptr for the 2D robot. Without a path the 2D robot
 /// drives straight at its goal; the rover stops and waits for one, since straight ahead may
