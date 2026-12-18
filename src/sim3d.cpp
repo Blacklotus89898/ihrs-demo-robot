@@ -1,6 +1,7 @@
 // The rover on hills, simulated by MuJoCo. Takes the same speed commands as `sim` and publishes
 // the same /odom, /imu and /clock, so the 2D programs work with it, plus what only a 3D rover
-// has: its 3D pose, a 6-axis IMU, a 3D lidar and the true height map.
+// has: its 3D pose, a 6-axis IMU, a 3D lidar and the true height map. Its arm follows /arm_cmd
+// and reports /arm_state; /rocks_true says where the loose rocks are.
 //
 // Steps of 5 ms of simulated time, as fast as /sim_speed asks: 1 is real time, 0 paused.
 //
@@ -8,7 +9,7 @@
 //                                        saves its last frame to the picture when it ends
 #include "lidar3d.hpp"
 #include "link.hpp"
-#include "rover_model.hpp"
+#include "world3d.hpp"
 #ifdef SIM3D_VIEW
 #include "view3d.hpp"
 #endif
@@ -27,77 +28,6 @@
 #include <vector>
 
 namespace {
-
-/// The model, the data and the ids sim3d needs from them.
-class World3d {
-public:
-    World3d() {
-        char error[1000] = "";
-        mjSpec* spec = mj_parseXMLString(rover_mjcf().c_str(), nullptr, error, sizeof error);
-        if (spec == nullptr) {
-            throw std::runtime_error(error);
-        }
-        model_ = mj_compile(spec, nullptr);
-        const std::string compile_error = mjs_getError(spec);
-        mj_deleteSpec(spec);
-        if (model_ == nullptr) {
-            throw std::runtime_error(compile_error);
-        }
-        // MuJoCo scales height-field samples by the field's top (size[2]).
-        const std::vector<float> samples = terrain_samples();
-        if (model_->nhfielddata != static_cast<mjtSize>(samples.size())) {
-            mj_deleteModel(model_);
-            throw std::runtime_error("height field size differs from terrain_samples()");
-        }
-        const auto top = static_cast<float>(model_->hfield_size[2]);
-        for (std::size_t k = 0; k < samples.size(); ++k) {
-            model_->hfield_data[k] = samples[k] / top;
-        }
-        data_ = mj_makeData(model_);
-        mj_forward(model_, data_);
-    }
-
-    ~World3d() {
-        mj_deleteData(data_);
-        mj_deleteModel(model_);
-    }
-    World3d(const World3d&) = delete;
-    World3d& operator=(const World3d&) = delete;
-
-    [[nodiscard]] int id(mjtObj type, const char* name) const {
-        const int i = mj_name2id(model_, type, name);
-        if (i < 0) {
-            throw std::runtime_error(std::string("no ") + name + " in the model");
-        }
-        return i;
-    }
-
-    /// The ground MuJoCo collides with must be the one terrain_height() describes.
-    void check_terrain() const {
-        const std::pair<double, double> probes[] = {{3.0, -2.0}, {-4.0, 2.5}, {6.0, 5.0}};
-        for (const auto& [x, y] : probes) {
-            const mjtNum from[3] = {x, y, 10};
-            const mjtNum down[3] = {0, 0, -1};
-            const mjtNum d = mj_ray(model_, data_, from, down, kWorldOnly, 1, -1, nullptr, nullptr);
-            if (d < 0 || std::abs(10 - d - terrain_height(x, y)) > 0.05) {
-                throw std::runtime_error("the height field is not where terrain_height() is");
-            }
-        }
-    }
-
-    /// Ray casts see geom group 0: the ground and the rocks, not the rover.
-    static constexpr mjtByte kWorldOnly[mjNGROUP] = {1, 0, 0, 0, 0, 0};
-
-    mjModel* model_ = nullptr;
-    mjData* data_ = nullptr;
-};
-
-/// Roll, pitch, yaw of a MuJoCo quaternion (w, x, y, z).
-void euler_of(const mjtNum* q, double& roll, double& pitch, double& yaw) {
-    roll = std::atan2(2 * (q[0] * q[1] + q[2] * q[3]), 1 - 2 * (q[1] * q[1] + q[2] * q[2]));
-    pitch = std::asin(std::clamp(2 * (q[0] * q[2] - q[3] * q[1]), -1.0, 1.0));
-    yaw = std::atan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] * q[2] + q[3] * q[3]));
-}
 
 /// The true height map, at the centres of the published cells.
 std::unique_ptr<Elevation> true_elevation() {
@@ -129,10 +59,14 @@ public:
                    command_time_ = time();
                }),
           speed_in_(node, "/sim_speed", [this](const SimSpeed& s) { set_speed(s.speed); },
-                    ihrs::ipc::Start::Latest) {
+                    ihrs::ipc::Start::Latest),
+          arm_out_(node, "/arm_state"), rocks_out_(node, "/rocks_true"),
+          arm_in_(node, "/arm_cmd", [this](const ArmCommand& c) { world_.apply_arm(c); }) {
         world_.check_terrain();
         publish_state();
         elevation_out_.publish(*elevation_);
+        arm_out_.publish(world_.arm_state()); // teleop can start from it even when paused
+        rocks_out_.publish(world_.rocks());
     }
 
     /// Called 200 times per real second: as many 5 ms steps as the speed asks for.
@@ -166,6 +100,8 @@ private:
     static constexpr double kCommandTimeout = 0.3; // simulated s
     static constexpr long kStepsPerScan = 20;      // 10 Hz
     static constexpr long kStepsPerMap = 200;      // 1 Hz
+    static constexpr long kStepsPerArm = 4;        // 50 Hz
+    static constexpr long kStepsPerRocks = 100;    // 2 Hz
 
     [[nodiscard]] double time() const { return world_.data_->time; }
 
@@ -189,11 +125,17 @@ private:
         mjtNum* ctrl = world_.data_->ctrl; // fl, fr, rl, rr
         ctrl[0] = ctrl[2] = std::clamp(left, -kMaxWheelSpeed3d, kMaxWheelSpeed3d);
         ctrl[1] = ctrl[3] = std::clamp(right, -kMaxWheelSpeed3d, kMaxWheelSpeed3d);
-        mj_step(world_.model_, world_.data_);
+        world_.step();
         ++steps_;
         publish_state();
         if (steps_ % kStepsPerScan == 0) {
             scan();
+        }
+        if (steps_ % kStepsPerArm == 0) {
+            arm_out_.publish(world_.arm_state());
+        }
+        if (steps_ % kStepsPerRocks == 0) {
+            rocks_out_.publish(world_.rocks());
         }
         if (steps_ % kStepsPerMap == 0) {
             elevation_->time = time();
@@ -293,6 +235,9 @@ private:
     Output<Elevation> elevation_out_;
     Input<Twist> cmd_;
     Input<SimSpeed> speed_in_;
+    Output<ArmState> arm_out_;
+    Output<Rocks> rocks_out_;
+    Input<ArmCommand> arm_in_;
 #ifdef SIM3D_VIEW
     std::unique_ptr<View3d> view_;
     long updates_ = 0;

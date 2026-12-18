@@ -150,3 +150,38 @@ struct TerrainMap {
     float slope[kElevationCells * kElevationCells]{};       // rad; NaN: unknown
     std::uint8_t cost[kElevationCells * kElevationCells]{};
 };
+
+// The arm on the 3D rover.
+
+/// Targets for the arm: joint angles (rad) in the order waist, shoulder, elbow, wrist pitch,
+/// wrist roll, and the gap between the fingers (m).
+struct ArmCommand {
+    double joint[5]{};
+    double opening{0};
+};
+
+/// Where the arm is: joints (rad), the gap between the fingers (m), how hard each finger pad
+/// presses (N), and the tool tip, between the fingertips, in the rover's frame (m).
+struct ArmState {
+    double time{0};
+    double joint[5]{};
+    double opening{0};
+    double pad[2]{};
+    double tip[3]{};
+};
+
+inline constexpr int kMaxRocks = 16;
+
+/// A loose rock: its centre in the world frame and its size across (m); in_bin 1 when it lies
+/// in the rover's bin.
+struct RockInfo {
+    std::int32_t id{0};
+    std::int32_t in_bin{0};
+    float x{0}, y{0}, z{0}, size{0};
+};
+
+struct Rocks {
+    double time{0};
+    std::int32_t count{0};
+    RockInfo rock[kMaxRocks]{};
+};
