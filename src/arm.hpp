@@ -50,9 +50,10 @@ inline std::array<double, 3> arm_tip(const double (&joint)[5]) {
 /// Folded up over the front of the deck, pointing down.
 inline ArmCommand arm_stow() { return *arm_reach(0.40, 0, 0.35, std::numbers::pi / 2, 0, 0.10); }
 
-/// Over the bin on the rear of the deck, pointing down.
+/// Over the bin on the rear of the deck, pointing down. Its roll matches the waist's half
+/// turn, so the wrist does not spin a held rock on the way.
 inline ArmCommand arm_over_bin() {
-    return *arm_reach(-0.18, 0, 0.30, std::numbers::pi / 2, 0, 0.10);
+    return *arm_reach(-0.18, 0, 0.30, std::numbers::pi / 2, std::numbers::pi, 0.10);
 }
 
 /// Keeps a command within the arm's limits.

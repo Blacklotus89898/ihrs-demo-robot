@@ -405,6 +405,7 @@ int main() {
     }
     CHECK(near(arm_tip(arm_stow().joint), 0.40, 0, 0.35) && in_limits(arm_stow()));
     CHECK(near(arm_tip(arm_over_bin().joint), -0.18, 0, 0.30) && in_limits(arm_over_bin()));
+    CHECK(std::abs(arm_over_bin().joint[4]) < 1e-9); // no wrist spin on the way to the bin
     // A rock's centre on flat ground, 0.3 and 0.6 m ahead of the arm's base.
     CHECK(arm_reach(0.55, 0, -0.12, down, 0, 0.1).has_value());
     CHECK(arm_reach(0.85, 0, -0.12, down, 0, 0.1).has_value());
