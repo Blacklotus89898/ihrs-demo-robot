@@ -712,24 +712,30 @@ int main() {
         CHECK(c.state(0).state == static_cast<int>(Step::Idle) && !out.say.empty());
         std::swap(in.rocks, none_known);
 
-        // The nearest: rock 5 at 2 m. A detour 0.6 m short of it.
+        // The nearest: rock 5 at 2 m. A detour 0.5 m short of it.
         when(1).request = -1;
         out = c.step(in);
         CollectorState st = c.state(1);
         CHECK(st.state == static_cast<int>(Step::Approach) && st.target == 5 && st.tries == 1);
         CHECK(out.detour && out.detour->active == 1);
-        CHECK(std::abs(out.detour->x - 1.4) < 1e-6 && std::abs(out.detour->y) < 1e-6);
+        CHECK(std::abs(out.detour->x - 1.5) < 1e-6 && std::abs(out.detour->y) < 1e-6);
         CHECK(out.say.find("rock 5") != std::string::npos);
         when(1.1).request = 4; // busy: ignored
         c.step(in);
         CHECK(c.state(1.1).target == 5);
 
-        // There: reach above it, open.
-        in.odom.x = 1.35;
-        in.pose.x = 1.35;
+        // There, but still rolling: it waits for the rover to stop.
+        in.odom.x = 1.45;
+        in.pose.x = 1.45;
+        in.odom.speed = 0.1;
+        c.step(when(4.9));
+        CHECK(c.state(4.9).state == static_cast<int>(Step::Approach));
+        in.odom.speed = 0;
+
+        // Stopped: reach above it, open.
         out = c.step(when(5));
         CHECK(c.state(5).state == static_cast<int>(Step::Above) && out.arm);
-        const auto above = arm_reach(0.65, 0, 0.04 - kBody + 0.10, std::numbers::pi / 2, 0,
+        const auto above = arm_reach(0.55, 0, 0.04 - kBody + 0.10, std::numbers::pi / 2, 0,
                                      kMaxOpening);
         for (int k = 0; k < 5; ++k) {
             CHECK(std::abs(out.arm->joint[k] - above->joint[k]) < 1e-6);
@@ -773,8 +779,15 @@ int main() {
         for (int attempt = 1; attempt <= 3; ++attempt) {
             CHECK(c.state(t).state == static_cast<int>(Step::Approach));
             CHECK(c.state(t).tries == attempt);
-            in.odom.x = 2.4; // 0.6 m short of rock 4
-            in.pose.x = 2.4;
+            if (attempt > 1) { // a retry starts by backing off to 1.1 m, to come in straight
+                in.odom.x = 1.9;
+                in.pose.x = 1.9;
+                out = c.step(when(t += 0.1));
+                CHECK(c.state(t).state == static_cast<int>(Step::Approach));
+                CHECK(out.detour && std::abs(out.detour->x - 2.5) < 1e-6);
+            }
+            in.odom.x = 2.5; // 0.5 m short of rock 4
+            in.pose.x = 2.5;
             c.step(when(t += 0.1)); // Above
             c.step(when(t += 3));   // Down
             c.step(when(t += 2));   // Squeeze
@@ -791,8 +804,8 @@ int main() {
         in.pose.x = 0;
         when(100).request = 4;
         tilted.step(in);
-        in.odom.x = 2.4;
-        in.pose.x = 2.4;
+        in.odom.x = 2.5;
+        in.pose.x = 2.5;
         in.pose.pitch = 20 * deg;
         tilted.step(when(101));
         CHECK(tilted.state(101).state == static_cast<int>(Step::Approach));
@@ -800,16 +813,141 @@ int main() {
         CHECK(tilted.state(111.5).tries == 2);
         in.pose.pitch = 0;
 
-        // Out of reach on arrival (1.5 m up, on top of something): the try fails at once.
+        // Out of reach on arrival (1.5 m up, on top of something): the try fails.
         Collector far;
         in.odom.x = 0;
         in.pose.x = 0;
-        in.rocks = rocks_at({{4, 0.5, 0}}); // close: the detour is where the rover is
+        in.rocks = rocks_at({{4, 1.5, 0}});
         in.rocks.rock[0].z = 1.5f;
         when(200).request = 4;
-        out = far.step(in);
-        CHECK(far.state(200).tries == 2);
+        far.step(in);
+        in.odom.x = 1.0;
+        in.pose.x = 1.0;
+        out = far.step(when(201));
+        CHECK(far.state(201).tries == 2);
         CHECK(out.say.find("out of the arm's reach") != std::string::npos);
+        CHECK(out.say.find("0.50 m away, 0 degrees off") != std::string::npos);
+
+        // Asked when already beside the rock: it backs off to 1.1 m first, then comes in.
+        Collector beside;
+        in.rocks = rocks_at({{4, 1.0, 0.3}});
+        in.odom.x = 0.9;
+        in.pose.x = 0.9;
+        when(210).request = 4;
+        out = beside.step(in);
+        const double away = std::hypot(out.detour->x - 1.0, out.detour->y - 0.3);
+        CHECK(std::abs(away - 1.1) < 1e-6);
+        in.odom.x = out.detour->x;
+        in.odom.y = out.detour->y;
+        out = beside.step(when(215));
+        CHECK(out.detour && std::abs(std::hypot(out.detour->x - 1.0, out.detour->y - 0.3) - 0.5) <
+                                1e-6);
+        CHECK(beside.state(215).state == static_cast<int>(Step::Approach));
+        in.odom.y = 0;
+
+        // Blocked ground on the rover's side (a ridge west of x 2.6): it stands on the free side.
+        Collector detoured;
+        in.rocks = rocks_at({{4, 3, 0}});
+        in.odom.x = 0;
+        in.pose.x = 0;
+        in.blocked = [](double x, double) { return x < 2.6; };
+        when(220).request = 4;
+        out = detoured.step(in);
+        CHECK(detoured.state(220).state == static_cast<int>(Step::Approach));
+        CHECK(out.detour && out.detour->x >= 2.6);
+        CHECK(std::abs(std::hypot(out.detour->x - 3, out.detour->y) - 0.5) < 1e-6);
+        // Near the map's edge: it stands 1.2 m inside it, even when that is the far side.
+        Collector edge;
+        in.blocked = nullptr;
+        in.area = std::array<double, 4>{-8, -8, 8, 8};
+        in.rocks = rocks_at({{4, 7.0, 1.5}});
+        in.odom.x = 9; // off the map, east of it
+        in.odom.y = 1.5;
+        when(225).request = 4;
+        out = edge.step(in);
+        CHECK(out.detour && out.detour->x <= 6.8 + 1e-9);
+        CHECK(std::abs(std::hypot(out.detour->x - 7.0, out.detour->y - 1.5) - 0.5) < 1e-6);
+        in.area.reset();
+        in.rocks = rocks_at({{4, 3, 0}});
+        in.odom.x = 0;
+        in.odom.y = 0;
+
+        // No free place beside it: refused, and --auto leaves it alone.
+        Collector boxed;
+        in.blocked = [](double, double) { return true; };
+        when(230).request = 4;
+        out = boxed.step(in);
+        CHECK(boxed.state(230).state == static_cast<int>(Step::Idle));
+        CHECK(boxed.state(230).failed == 1);
+        CHECK(out.say.find("no free place") != std::string::npos);
+        in.automatic = true;
+        in.route_goal = Goal{6, 0, 1, 0};
+        boxed.step(when(231));
+        CHECK(boxed.state(231).state == static_cast<int>(Step::Idle));
+        in.automatic = false;
+        in.blocked = nullptr;
+
+        // Passing within the arm's reach of it, though not at the detour: it holds there.
+        Collector passing;
+        in.rocks = rocks_at({{4, 3, 0}});
+        in.odom.x = 0;
+        when(235).request = 4;
+        passing.step(in);
+        in.odom.x = 2.45;
+        in.odom.y = 0.2;
+        in.odom.speed = 0.3;
+        out = passing.step(when(236));
+        CHECK(out.detour && std::abs(out.detour->x - 2.45) < 1e-6 &&
+              std::abs(out.detour->y - 0.2) < 1e-6);
+        CHECK(passing.state(236).state == static_cast<int>(Step::Approach));
+        in.odom.speed = 0;
+        in.odom.y = 0;
+
+                // Stopped facing it but at the arm's far edge: it moves closer first.
+        Collector edgeways;
+        in.rocks = rocks_at({{4, 3, 0}});
+        in.odom.x = 0;
+        when(237).request = 4;
+        edgeways.step(in);
+        in.odom.x = 2.37; // 0.13 m short of the detour, 0.63 m from the rock
+        in.pose.x = 2.37;
+        out = edgeways.step(when(238));
+        CHECK(edgeways.state(238).state == static_cast<int>(Step::Approach));
+        CHECK(out.detour && std::abs(out.detour->x - 2.57) < 1e-6);
+        CHECK(out.say.find("moving closer to rock 4") != std::string::npos);
+        in.odom.x = 2.45;
+        in.pose.x = 2.45;
+        edgeways.step(when(239)); // in reach: holds there
+        edgeways.step(when(239.1));
+        CHECK(edgeways.state(239.1).state == static_cast<int>(Step::Above));
+
+        // Stopped with the rock behind: a short detour towards it turns the rover round.
+        Collector backwards;
+        in.rocks = rocks_at({{4, 3, 0}});
+        in.odom.x = 0;
+        when(240).request = 4;
+        out = backwards.step(in);
+        const Detour stand = *out.detour;
+        in.odom.x = stand.x;
+        in.odom.y = stand.y;
+        in.odom.theta = std::numbers::pi; // facing away
+        in.pose.x = stand.x;
+        in.pose.yaw = std::numbers::pi;
+        out = backwards.step(when(250));
+        CHECK(backwards.state(250).state == static_cast<int>(Step::Approach));
+        CHECK(out.detour && out.detour->id != stand.id);
+        CHECK(std::abs(out.detour->x - (stand.x + 0.2)) < 1e-6);
+        CHECK(out.say.find("turning to face rock 4") != std::string::npos);
+        in.odom.theta = 0; // turned: it holds where it is, then reaches
+        in.pose.yaw = 0;
+        in.odom.x = stand.x + 0.06;
+        in.pose.x = stand.x + 0.06;
+        out = backwards.step(when(255));
+        CHECK(out.detour && std::abs(out.detour->x - in.odom.x) < 1e-6);
+        backwards.step(when(255.1));
+        CHECK(backwards.state(255.1).state == static_cast<int>(Step::Above));
+        in.odom.y = 0;
+        in.pose.y = 0;
 
         // --auto: the nearest rock within 2 m of the leg, not yet collected.
         Collector auto_c;

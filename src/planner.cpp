@@ -27,7 +27,8 @@ public:
                         exec.stop();
                     }
                 }),
-          detour_in_(node, "/detour", [this](const Detour& d) { on_detour(d); }) {}
+          detour_in_(node, "/detour", [this](const Detour& d) { on_detour(d); },
+                     ihrs::ipc::Start::Latest) {}
 
     // Once is enough: readers that start later ask for the latest goal.
     void on_init() override { goal_.publish(route_.goal()); }

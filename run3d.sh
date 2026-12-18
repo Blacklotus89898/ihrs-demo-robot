@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Starts the rover on the hills until Ctrl+C: sim3d, the terrain maps, the four planners,
-# the arbiter, the controller and viewer3d (if built), driving its route around the ridge.
+# Starts the rover on the hills until Ctrl+C: sim3d, the terrain maps, the rock detector, the
+# four planners, the arbiter, the controller, the collector and viewer3d (if built), driving
+# its route around the ridge.
 # MAP=truth ./run3d.sh     plans on the real heights instead of those its lidar saw
 # VIEW=1 ./run3d.sh        opens sim3d's 3D window
+# AUTO=1 ./run3d.sh        collects the rocks near the route by itself (else on /collect)
 cd "$(dirname "$0")/build" || exit 1
 map="${MAP:-sensors}"
 [[ "$map" == truth || "$map" == sensors ]] || { echo "MAP must be truth or sensors"; exit 2; }
@@ -17,6 +19,7 @@ sleep 0.5 # sim3d creates /odom and /pose3d first
 ./controller --3d &
 ./planner --3d &
 ./arbiter &
+./collector ${AUTO:+--auto} &
 [ -x viewer3d ] && ./viewer3d --map "$map" &
 for algo in astar prm rrt rrtstar; do
   ./path_planner "$algo" --3d &

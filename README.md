@@ -112,6 +112,7 @@ The ridge at x = 3 is too steep to climb: drive straight at it and the rover fli
 ```bash
 ./run3d.sh                 # plans on what its lidar has seen (MAP=sensors, the default)
 MAP=truth VIEW=1 ./run3d.sh   # plans on the real heights, with the 3D window
+AUTO=1 ./run3d.sh          # also collects the rocks near the route (see Collecting rocks)
 ```
 
 The route runs (0, 0) → (6, 0) → (6, 5) → (0, 5). The ridge cuts the first leg, so the
@@ -195,6 +196,31 @@ they are `/rocks_true` minus those in the bin. From the sensors, the rover has t
   the bin would otherwise leave marks along the track.
 
 Each rock found is printed (`rock_detector: rock 3 at (7.08, 3.51), 0.06 m`), and each forgotten.
+
+### Collecting rocks
+
+`collector` puts rocks in the bin on the deck. Ask for one with
+`ihrs topic pub /collect 3 --as f64 --segment /robot_collect --count 1` (an id from `/rocks`,
+or `-1` for the nearest); with `--auto` it picks by itself the nearest rock within 2 m of the
+route ahead, then goes back to the route. For each rock it:
+
+1. Chooses where to stand: 0.5 m from the rock, on the rover's side, or the nearest side
+   that the planners' map leaves free and that is at least 1.2 m inside the map's edge. From
+   closer than 1 m, and not facing it, the rover first backs off to 1.1 m to come in straight.
+2. Sends that place on `/detour`. `planner` makes it the goal (waypoint 1000 and up) and the
+   route waits; `controller` holds still within 0.15 m of a goal.
+3. Once the rover has stopped with the rock 0.42 to 0.6 m away and within 30 degrees of
+   straight ahead, works the arm through `/arm_auto` (the mux passes it on): over the rock,
+   down, grip, lift, over the deck, over the bin, open, fold. If the rover passes within reach
+   it holds there; if it stops facing away or too far, a short detour towards the rock turns
+   it round or brings it closer.
+4. Checks the grip after the lift (fingers apart and both pads pressing). A failed try, or a
+   place not reached within 60 s, or 10 s tilted over 15 degrees, starts again from a fresh
+   approach, up to 3 tries.
+
+`/collector` says what it is doing (step, target, try, collected, given up), and each step is
+printed (`collector: lifting rock 3 (try 2)`). With rocks from the truth it collects all six in
+about 4 minutes; from the lidar, a few grips fail and some rocks take several tries.
 
 ## Run it
 

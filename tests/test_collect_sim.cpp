@@ -17,14 +17,14 @@
 
 namespace {
 
-/// Rock k put 0.6 m ahead of the rover and collected; `off` shifts the place the collector is
+/// Rock k put 0.5 m ahead of the rover and collected; `off` shifts the place the collector is
 /// told, sideways, as the lidar's place can be. Returns the collector's final state.
 CollectorState collect(int k, double off) {
     World3d world;
     for (int s = 0; s < 200; ++s) { // the rover settles
         world.step();
     }
-    const double ahead[3] = {0.6, 0, -kRideHeight + 0.06};
+    const double ahead[3] = {0.5, 0, -kRideHeight + 0.06};
     world.place_rock(k, ahead);
     for (int s = 0; s < 200; ++s) { // the rock settles
         world.step();

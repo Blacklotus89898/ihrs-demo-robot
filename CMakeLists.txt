@@ -13,12 +13,12 @@ list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get
 find_package(InHouseROS 0.11 REQUIRED)
 
 foreach(program sim controller planner mux teleop mapper path_planner arbiter
-        elevation_mapper terrain_map rock_detector)
+        elevation_mapper terrain_map rock_detector collector)
   add_executable(${program} src/${program}.cpp)
   target_link_libraries(${program} PRIVATE ihrs::bridge)
 endforeach()
 foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map teleop
-        rock_detector)
+        rock_detector collector)
   target_link_libraries(${program} PRIVATE ihrs::algo)
 endforeach()
 
@@ -75,6 +75,7 @@ if(TARGET sim3d)
   add_test(NAME arm_sim COMMAND test_arm_sim)
   add_test(NAME rocks_sim COMMAND test_rocks_sim)
   add_test(NAME collect_sim COMMAND test_collect_sim)
+  add_test(NAME collector COMMAND ${PROJECT_SOURCE_DIR}/tests/collector.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME arm_teleop
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)
