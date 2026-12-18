@@ -264,6 +264,10 @@ int main() {
     wide->width = wide->height = 170;
     const Terrain capped = terrain_of(*wide);
     CHECK(capped.width == kElevationCells && capped.height == kElevationCells);
+    auto wide_heights = std::make_unique<Elevation>(*truth);
+    wide_heights->width = wide_heights->height = 170;
+    const auto wide_terrain = std::make_unique<TerrainMap>(to_terrain(*wide_heights));
+    CHECK(wide_terrain->width == kElevationCells);
 
     // A* goes around the ridge's north end, where it fades out.
     const auto around = run_planner(kAStar, hills, {0, 0}, {6, 0}, 1, kHillsTuning);
@@ -327,5 +331,21 @@ int main() {
     Route loose({{1, 0}, {2, 0}}, 0.4);
     CHECK(!loose.advance(Odom{0, 0.5, 0, 0, 0, 0}));
     CHECK(loose.advance(Odom{0, 0.7, 0, 0, 0, 0}) && loose.goal().waypoint == 1);
+
+    // Without a path the 2D robot drives straight at its goal; the rover waits for a plan,
+    // since straight ahead may be a ridge.
+    const Goal east{6, 0, 1, 0};
+    const Odom here{0, 0, 0, 0, 0, 0};
+    const Pose3d level{};
+    CHECK(autopilot(nullptr, east, here, nullptr).speed > 0.5);
+    const Twist wait = autopilot(nullptr, east, here, &level);
+    CHECK(wait.speed == 0 && wait.turn_rate == 0);
+    Path line{};
+    line.count = 2;
+    line.x[1] = 6;
+    CHECK(autopilot(&line, east, here, &level).speed > 0.5);
+    Pose3d steep{};
+    steep.pitch = 31 * deg;
+    CHECK(autopilot(&line, east, here, &steep).speed == 0);
     std::printf("slopes ok\n");
 }

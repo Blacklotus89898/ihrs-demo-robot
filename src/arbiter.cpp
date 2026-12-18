@@ -70,7 +70,7 @@ private:
     static void report(const Decision& d) {
         std::printf("waypoint %d: ", d.waypoint);
         if (d.winner < 0) {
-            std::printf("no path yet, driving straight at the goal\n");
+            std::printf("no path yet: the robot drives straight at the goal, the rover waits\n");
         } else {
             std::printf("following %s (cost %.2f)\n", kPlannerNames[d.winner], d.cost[d.winner]);
         }

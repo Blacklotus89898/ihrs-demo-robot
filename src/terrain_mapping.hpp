@@ -45,7 +45,7 @@ inline Elevation to_elevation(const perception::ElevationMap& map, double time) 
 }
 
 /// Slope, step and cost of every cell of a height map, with the default limits: 25 degrees,
-/// 0.15 m steps.
+/// 0.15 m steps. A message claiming more than 160 x 160 cells is read as 160 x 160.
 inline TerrainMap to_terrain(const Elevation& e) {
     const int width = std::clamp(e.width, 0, kElevationCells);
     const int height = std::clamp(e.height, 0, kElevationCells);
@@ -55,7 +55,7 @@ inline TerrainMap to_terrain(const Elevation& e) {
                                 std::numeric_limits<double>::quiet_NaN());
     for (int j = 0; j < height; ++j) {
         for (int i = 0; i < width; ++i) {
-            heights[static_cast<std::size_t>(j * width + i)] = e.h[j * e.width + i];
+            heights[static_cast<std::size_t>(j * width + i)] = e.h[j * width + i];
         }
     }
     map.setHeights(heights);

@@ -1,7 +1,7 @@
 // Follows the path the arbiter chose, 50 times per second (through mux). Without a fresh
 // path to the current goal (planned in the last 2.5 simulated seconds), it drives straight
-// at the goal. With --3d (the rover on the hills) it looks further ahead, slows down on
-// slopes and stops at 30 degrees of tilt, before it can tip over.
+// at the goal. With --3d (the rover on the hills) it waits for a path instead, looks further
+// ahead, slows down on slopes and stops at 30 degrees of tilt, before it can tip over.
 // Usage: controller [--3d]
 #include "link.hpp"
 #include "planning.hpp"
@@ -31,25 +31,28 @@ public:
         // Planned within the last simulated seconds, for this goal.
         const bool fresh = path_ && path_->waypoint == target_->waypoint &&
                            where_->time - path_->time < kFresh;
-        Twist cmd = fresh ? follow(*path_, *where_, hills_ ? 0.8 : 0.35)
-                          : drive_to(*target_, *where_);
+        const Twist cmd = autopilot(fresh ? &*path_ : nullptr, *target_, *where_,
+                                    hills_ ? &*pose_ : nullptr);
         if (hills_) {
-            const double keep = slow_down(pose_->roll, pose_->pitch);
-            if (keep == 0 && !tipping_) {
-                std::printf("controller: tipping (roll %.0f, pitch %.0f deg), stopped\n",
-                            pose_->roll * 180 / std::numbers::pi,
-                            pose_->pitch * 180 / std::numbers::pi);
-                std::fflush(stdout);
-            }
-            tipping_ = keep == 0;
-            cmd.speed *= keep;
-            cmd.turn_rate *= keep;
+            say(!fresh, waiting_, "controller: no path yet, waiting\n");
+            say(slow_down(pose_->roll, pose_->pitch) == 0, tipping_,
+                "controller: tilted 30 degrees or more, stopped\n");
         }
         cmd_.publish(cmd);
     }
 
 private:
+    /// Prints the line once each time the condition becomes true.
+    static void say(bool now, bool& before, const char* line) {
+        if (now && !before) {
+            std::fputs(line, stdout);
+            std::fflush(stdout);
+        }
+        before = now;
+    }
+
     bool hills_;
+    bool waiting_ = false;
     bool tipping_ = false;
     std::optional<Pose3d> pose_;
     std::optional<Odom> where_;

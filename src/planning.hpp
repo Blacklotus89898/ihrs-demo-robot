@@ -126,6 +126,7 @@ inline Terrain terrain_of(const Map& m) {
 }
 
 /// Too steep or too high a step is avoided, by the rover's size; unknown cells count as free.
+/// A message claiming more than 160 x 160 cells is read as 160 x 160.
 inline Terrain terrain_of(const TerrainMap& m) {
     const int width = std::clamp(m.width, 0, kElevationCells);
     const int height = std::clamp(m.height, 0, kElevationCells);
@@ -136,7 +137,7 @@ inline Terrain terrain_of(const TerrainMap& m) {
     for (int j = 0; j < height; ++j) {
         for (int i = 0; i < width; ++i) {
             const int k = j * width + i;
-            const int from = j * m.width + i;
+            const int from = k; // read as a width-wide grid: never past the arrays
             t.heights[k] = m.h[from];
             t.slopes[k] = m.slope[from];
             if (m.cost[from] == kCellBlocked) {
@@ -333,4 +334,22 @@ inline double slow_down(double roll, double pitch) {
         return 1;
     }
     return std::max(0.3, 1 - 0.7 * (tilt - 10 * kDeg) / (15 * kDeg));
+}
+
+/// What the controller sends. path: a fresh path to the current goal, or nullptr. pose:
+/// the rover's tilt on the hills, or nullptr for the 2D robot. Without a path the 2D robot
+/// drives straight at its goal; the rover stops and waits for one, since straight ahead may
+/// be a ridge. On the hills it looks further ahead and slows down with the tilt.
+inline Twist autopilot(const Path* path, const Goal& goal, const Odom& s, const Pose3d* pose) {
+    if (pose == nullptr) {
+        return path != nullptr ? follow(*path, s) : drive_to(goal, s);
+    }
+    if (path == nullptr) {
+        return {0, 0};
+    }
+    Twist cmd = follow(*path, s, 0.8);
+    const double keep = slow_down(pose->roll, pose->pitch);
+    cmd.speed *= keep;
+    cmd.turn_rate *= keep;
+    return cmd;
 }
