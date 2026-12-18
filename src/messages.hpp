@@ -79,6 +79,8 @@ struct Path {
     float clearance{0}; // m from the robot's edge to the nearest obstacle in the map
     float turning{0};   // rad, all turns added up
     float x[kMaxPath]{}, y[kMaxPath]{};
+    float climb{0};    // m gained along the path, uphill parts only; 0 in 2D
+    float steepest{0}; // rad, the steepest slope crossed; 0 in 2D
 };
 
 /// What the arbiter chose, and why. Lower cost is better.
@@ -92,6 +94,8 @@ struct Decision {
     float clearance[kPlanners]{};
     float turning[kPlanners]{};
     float compute_ms[kPlanners]{};
+    float climb[kPlanners]{};    // m
+    float steepest[kPlanners]{}; // rad
 };
 
 // The 3D rover (sim3d).

@@ -116,7 +116,7 @@ int main() {
         for (std::size_t i = 1; i < path.size(); ++i) {
             for (double f = 0; f <= 1; f += 0.01) {
                 const Vector2 p = path[i - 1] + (path[i] - path[i - 1]) * f;
-                CHECK((p - Vector2(1, 1)).norm() > 0.35 + kRobotRadius);
+                CHECK((p - Vector2(1, 1)).norm() > 0.35 + kRoomRobot.radius);
             }
         }
         const Path m = to_message(static_cast<PlannerId>(id), 1, 0, path, 2.0, terrain);
@@ -254,4 +254,64 @@ int main() {
     CHECK(known == 1);
     CHECK(std::abs(heights->h[90 * heights->width + 90] - 0.4F) < 1e-6F);
     std::printf("terrain map ok\n");
+
+    // Planning on the hills: the rover is bigger, the ridge is a wall, the start stays free.
+    const Terrain hills = terrain_of(*drivable);
+    CHECK(hills.body.radius == kRover.radius);
+    CHECK(hills.cell_blocked(hills.col(3.0), hills.row(0.0)));
+    CHECK(space_of(hills, Vector2(0, 0)).is_free(Vector2(0, 0)));
+    auto wide = std::make_unique<TerrainMap>(*drivable);
+    wide->width = wide->height = 170;
+    const Terrain capped = terrain_of(*wide);
+    CHECK(capped.width == kElevationCells && capped.height == kElevationCells);
+
+    // A* goes around the ridge's north end, where it fades out.
+    const auto around = run_planner(kAStar, hills, {0, 0}, {6, 0}, 1, kHillsTuning);
+    CHECK(!around.empty());
+    int near_ridge = 0;
+    for (const Vector2& q : around) {
+        if (std::abs(q.x() - kRidgeX) < 0.3) {
+            ++near_ridge;
+            CHECK(q.y() > 2.0);
+        }
+    }
+    CHECK(near_ridge > 0);
+    const double around_m = ap::pathLength(around);
+    std::printf("around the ridge: %.1f m\n", around_m);
+    CHECK(around_m > 10 && around_m < 18);
+
+    // Climb: the metres gained along a path, over a 0.5 m hill; unknown heights are skipped.
+    auto bump = std::make_unique<Elevation>();
+    for (int j = 0; j < bump->height; ++j) {
+        for (int i = 0; i < bump->width; ++i) {
+            const double x = -8 + 0.1 * (i + 0.5);
+            const double y = -8 + 0.1 * (j + 0.5);
+            bump->h[j * bump->width + i] = static_cast<float>(0.5 * std::exp(-(x * x + y * y) / 2));
+        }
+    }
+    const auto bump_map = std::make_unique<TerrainMap>(to_terrain(*bump));
+    const Terrain over = terrain_of(*bump_map);
+    const std::vector<Vector2> across{{-4, 0}, {4, 0}};
+    const Path climbed = to_message(kAStar, 0, 0, across, 1.0, over);
+    std::printf("climb over the bump: %.2f m, steepest %.1f deg\n", climbed.climb,
+                climbed.steepest * 180 / std::numbers::pi);
+    CHECK(std::abs(climbed.climb - 0.5F) < 0.1F);
+    CHECK(climbed.steepest > 0.2F && climbed.steepest < 0.4F);
+    for (int j = 0; j < bump->height; ++j) {
+        for (int i = 90; i < 95; ++i) {
+            bump->h[j * bump->width + i] = std::numeric_limits<float>::quiet_NaN();
+        }
+    }
+    const auto holes = std::make_unique<TerrainMap>(to_terrain(*bump));
+    const Path gaps = to_message(kAStar, 0, 0, across, 1.0, terrain_of(*holes));
+    CHECK(std::isfinite(gaps.climb) && std::isfinite(gaps.steepest) && std::isfinite(cost_of(gaps)));
+
+    // In 2D, nothing to climb: the cost is what it was.
+    Path flat{};
+    flat.count = 2;
+    flat.length = 2;
+    flat.turning = 1;
+    flat.clearance = 0.5F;
+    CHECK(std::abs(cost_of(flat) - 2.15) < 1e-6);
+    std::printf("planning on hills ok\n");
 }
