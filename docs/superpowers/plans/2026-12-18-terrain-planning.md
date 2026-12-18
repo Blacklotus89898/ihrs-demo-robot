@@ -77,16 +77,16 @@ MuJoCo via `sim3d`.
 - `terrain_map --source truth|sensors`: `/elevation_true` or `/elevation` (Start::Latest) →
   `/terrain` on each new input. Bad or missing argument: usage, exit 2.
 
-- [ ] **Step 1: failing tests** in `test_robot.cpp` (no MuJoCo):
+- [x] **Step 1: failing tests** in `test_robot.cpp` (no MuJoCo):
   - mapper: an `Elevation` from `world_height` → `to_terrain` → cell at the ridge (3.0, 0.0)
     is `kCellBlocked`; cell at (0, 0) cost < 50; an unknown (NaN) cell is `kUnknown`.
   - `add_points` with one NaN point and one point at (1.05, 1.05, 0.4) → only that cell known,
     height 0.4.
-- [ ] **Step 2:** build → fails (no header).
-- [ ] **Step 3:** implement; cost = `round(100 · traversability cost)`.
-- [ ] **Step 4:** tests pass; run `sim3d`, `elevation_mapper`, `terrain_map --source sensors`
+- [x] **Step 2:** build → fails (no header).
+- [x] **Step 3:** implement; cost = `round(100 · traversability cost)`.
+- [x] **Step 4:** tests pass; run `sim3d`, `elevation_mapper`, `terrain_map --source sensors`
   for 3 s: `ihrs topic list` shows `/elevation` and `/terrain` alive.
-- [ ] **Step 5: Commit** `feat: map the hills from the lidar, and what can be driven`.
+- [x] **Step 5: Commit** `feat: map the hills from the lidar, and what can be driven`.
 
 ### Task 2: Planning on terrain
 
@@ -118,7 +118,7 @@ MuJoCo via `sim3d`.
   `cost_of` adds `3.0 · climb + 4.0 · max(0, steepest − 15°)`.
 - `path_planner <algo> [--3d]`, `arbiter [--3d]` (arbiter: only the report prints climb).
 
-- [ ] **Step 1: failing tests:**
+- [x] **Step 1: failing tests:**
   - `terrain_of(TerrainMap)` from the true map: ridge cell (3, 0) blocked; start (0, 0) free in
     `space_of` (bubble); a 170-wide message is read as at most 160 × 160.
   - A* from (0,0) to (6,0) with `kHillsTuning` finds a path whose every point has y > 2.0 near
@@ -126,9 +126,9 @@ MuJoCo via `sim3d`.
   - `to_message` climb: a straight path over a hill of 0.5 m has climb ≈ 0.5 (± 0.1); a path
     through NaN heights has finite climb.
   - `cost_of` of a 2D path (climb 0) is unchanged from before.
-- [ ] **Step 2:** fails to compile. **Step 3:** implement. **Step 4:** pass, and the 2D tests
+- [x] **Step 2:** fails to compile. **Step 3:** implement. **Step 4:** pass, and the 2D tests
   print the same lengths as before.
-- [ ] **Step 5: Commit** `feat: the planners and the arbiter work on the hills`.
+- [x] **Step 5: Commit** `feat: the planners and the arbiter work on the hills`.
 
 ### Task 3: Controller and route on hills
 
@@ -142,10 +142,10 @@ MuJoCo via `sim3d`.
   linear to 0.3 at 25°, 0 at or past 30°; `follow(path, odom, lookahead = 0.35)`, 3D uses 0.8.
   `controller [--3d]` reads `/pose3d`, scales speed and turn by `slow_down`, prints
   `controller: tipping, stopped` once when it reaches 0.
-- [ ] **Step 1: failing tests:** `slow_down(0,0) == 1`, `slow_down(0, 20°) ∈ (0.3, 1)`,
+- [x] **Step 1: failing tests:** `slow_down(0,0) == 1`, `slow_down(0, 20°) ∈ (0.3, 1)`,
   `slow_down(31°, 0) == 0`; `Route` with arrived 0.4 advances at 0.3 m, not at 0.5 m.
-- [ ] **Steps 2–4:** fail, implement, pass.
-- [ ] **Step 5: Commit** `feat: the rover slows on slopes and stops before tipping`.
+- [x] **Steps 2–4:** fail, implement, pass.
+- [x] **Step 5: Commit** `feat: the rover slows on slopes and stops before tipping`.
 
 ### Task 4: Drive the route, both map modes
 
@@ -155,12 +155,28 @@ MuJoCo via `sim3d`.
   four path planners and arbiter with `--3d`; `MAP=truth|sensors`, default sensors)
 - Modify: `README.md` (how the rover decides on hills; `run3d.sh`)
 
-- [ ] **Step 1: write the test:** start the 3D stack at ×4; within 60 real s waypoint 1 is
+- [x] **Step 1: write the test:** start the 3D stack at ×4; within 60 real s waypoint 1 is
   reached (planner prints `next: waypoint 2`); sample `/pose3d` every 0.5 s: |roll| and |pitch|
   stay below 30°; while passing x = 3, y > 2.0 (it went around the ridge); `ihrs topic list`
   shows `/terrain`, `/path`, `/decision` alive; no segment left after.
-- [ ] **Step 2:** run both modes; tune `kHillsTuning`, costs or the controller until they pass
+- [x] **Step 2:** run both modes; tune `kHillsTuning`, costs or the controller until they pass
   three times in a row each.
-- [ ] **Step 3:** full `ctest` (2D unchanged), `-DIHRS_DEMO_MUJOCO=OFF` build + ctest.
-- [ ] **Step 4: Commit** `test: the rover drives around the ridge, from truth and from its lidar`
+- [x] **Step 3:** full `ctest` (2D unchanged), `-DIHRS_DEMO_MUJOCO=OFF` build + ctest.
+- [x] **Step 4: Commit** `test: the rover drives around the ridge, from truth and from its lidar`
   and `docs: planning on hills`; push, PR, CI; ask the user before merging.
+
+## Rulings made while building
+
+- Terrain layers are `heights`/`slopes`: `height` was already the number of rows.
+- `run_planner` takes a `Tuning` defaulting to the room's; `space_of` takes the edge step.
+- The arbiter has no `--3d`: it always copies climb and steepest, and prints them when the
+  path has height data.
+- The controller on the hills waits for `/pose3d`, and without a fresh path it stops and waits
+  (`autopilot()`): in a slow sanitizer build, driving straight at the goal tipped the rover on
+  the ridge. A goal no planner can reach leaves the rover parked.
+- A `TerrainMap` or `Elevation` claiming more than 160 x 160 cells is read as 160 x 160
+  (UBSan found reads past the arrays).
+- `terrain_map` is destroyed before its context (`static` crashed on exit; `drive3d.sh` now
+  checks that the mappers exit cleanly).
+- `run3d.sh` (with `MAP` and `VIEW`) instead of `run.sh --3d`; `drive3d_route.sh` takes
+  `SPEED` and `LOGS`. Only the first leg is tested.
