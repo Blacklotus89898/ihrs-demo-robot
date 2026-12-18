@@ -7,6 +7,7 @@
 #include "../src/terrain_mapping.hpp"
 #include "../src/terrain_colors.hpp"
 #include "../src/arm.hpp"
+#include "../src/collector.hpp"
 #include "../src/rock_detection.hpp"
 
 #include <algorithm>
@@ -669,4 +670,161 @@ int main() {
         CHECK(r.count == kMaxRocks && r.rock[kMaxRocks - 1].id == kMaxRocks - 1);
     }
     std::printf("rock tracking ok\n");
+
+    // The collector, step by step. The rover sits at the origin facing +x, level, on ground at
+    // z 0 (its body 0.2 m up); rocks lie on that ground.
+    {
+        constexpr double kBody = 0.2;
+        const auto rocks_at = [](std::vector<std::array<double, 3>> list) { // id, x, y
+            Rocks r;
+            for (const auto& [id, x, y] : list) {
+                r.rock[r.count++] = {static_cast<std::int32_t>(id), 0, static_cast<float>(x),
+                                     static_cast<float>(y), 0.04f, 0.08f};
+            }
+            return r;
+        };
+        CollectorInput in{};
+        in.pose.z = kBody;
+        in.rocks = rocks_at({{4, 3, 0}, {5, 2, 0}});
+        const auto when = [&](double time) -> CollectorInput& {
+            in.time = time;
+            in.odom.time = time;
+            in.request.reset();
+            return in;
+        };
+
+        // Rover frame: yaw a quarter turn left, a point 1 m north is 1 m ahead.
+        Pose3d turned{};
+        turned.yaw = std::numbers::pi / 2;
+        const auto local = to_rover_frame(turned, 0, 1, 0);
+        CHECK(std::abs(local[0] - 1) < 1e-9 && std::abs(local[1]) < 1e-9);
+
+        // Unknown rock, or none: nothing starts, and it says why.
+        Collector c;
+        when(0).request = 7;
+        CollectorOutput out = c.step(in);
+        CHECK(c.state(0).state == static_cast<int>(Step::Idle));
+        CHECK(out.say.find("no rock 7") != std::string::npos);
+        Rocks none_known;
+        std::swap(in.rocks, none_known);
+        when(0.02).request = -1;
+        out = c.step(in);
+        CHECK(c.state(0).state == static_cast<int>(Step::Idle) && !out.say.empty());
+        std::swap(in.rocks, none_known);
+
+        // The nearest: rock 5 at 2 m. A detour 0.6 m short of it.
+        when(1).request = -1;
+        out = c.step(in);
+        CollectorState st = c.state(1);
+        CHECK(st.state == static_cast<int>(Step::Approach) && st.target == 5 && st.tries == 1);
+        CHECK(out.detour && out.detour->active == 1);
+        CHECK(std::abs(out.detour->x - 1.4) < 1e-6 && std::abs(out.detour->y) < 1e-6);
+        CHECK(out.say.find("rock 5") != std::string::npos);
+        when(1.1).request = 4; // busy: ignored
+        c.step(in);
+        CHECK(c.state(1.1).target == 5);
+
+        // There: reach above it, open.
+        in.odom.x = 1.35;
+        in.pose.x = 1.35;
+        out = c.step(when(5));
+        CHECK(c.state(5).state == static_cast<int>(Step::Above) && out.arm);
+        const auto above = arm_reach(0.65, 0, 0.04 - kBody + 0.10, std::numbers::pi / 2, 0,
+                                     kMaxOpening);
+        for (int k = 0; k < 5; ++k) {
+            CHECK(std::abs(out.arm->joint[k] - above->joint[k]) < 1e-6);
+        }
+        CHECK(out.arm->opening == kMaxOpening);
+        in.rocks = rocks_at({{4, 3, 0}}); // rock 5 leaves /rocks: the pickup goes on
+        c.step(when(7.9));
+        CHECK(c.state(7.9).state == static_cast<int>(Step::Above));
+        c.step(when(8.0));
+        CHECK(c.state(8).state == static_cast<int>(Step::Down));
+        out = c.step(when(10.0));
+        CHECK(c.state(10).state == static_cast<int>(Step::Squeeze) && out.arm->opening == 0);
+        in.arm.pad[0] = 6; // gripped: lift at once
+        in.arm.pad[1] = 6;
+        c.step(when(10.5));
+        CHECK(c.state(10.5).state == static_cast<int>(Step::Lift));
+        in.arm.opening = 0.05;
+        in.arm.pad[0] = 4;
+        in.arm.pad[1] = 4;
+        c.step(when(13.5));
+        CHECK(c.state(13.5).state == static_cast<int>(Step::Deck));
+        c.step(when(16.5));
+        CHECK(c.state(16.5).state == static_cast<int>(Step::OverBin));
+        out = c.step(when(22.5));
+        CHECK(c.state(22.5).state == static_cast<int>(Step::Release));
+        CHECK(out.arm->opening == kMaxOpening);
+        c.step(when(25.5));
+        CHECK(c.state(25.5).state == static_cast<int>(Step::Stow));
+        out = c.step(when(28.5));
+        st = c.state(28.5);
+        CHECK(st.state == static_cast<int>(Step::Idle) && st.collected == 1 && st.failed == 0);
+        CHECK(out.detour && out.detour->active == 0);
+        CHECK(out.say.find("in the bin") != std::string::npos);
+
+        // Squeezing nothing: a retry from a new approach; after 3 tries it gives up.
+        in.rocks = rocks_at({{4, 3, 0}});
+        in.arm = ArmState{};
+        double t = 30;
+        when(t).request = 4;
+        c.step(in);
+        for (int attempt = 1; attempt <= 3; ++attempt) {
+            CHECK(c.state(t).state == static_cast<int>(Step::Approach));
+            CHECK(c.state(t).tries == attempt);
+            in.odom.x = 2.4; // 0.6 m short of rock 4
+            in.pose.x = 2.4;
+            c.step(when(t += 0.1)); // Above
+            c.step(when(t += 3));   // Down
+            c.step(when(t += 2));   // Squeeze
+            c.step(when(t += 2));   // nothing pressed: Lift after 2 s
+            CHECK(c.state(t).state == static_cast<int>(Step::Lift));
+            c.step(when(t += 3)); // opening 0: not held
+        }
+        st = c.state(t);
+        CHECK(st.state == static_cast<int>(Step::Idle) && st.failed == 1 && st.collected == 1);
+
+        // Tilted on arrival: it waits, and after 10 s the try fails.
+        Collector tilted;
+        in.odom.x = 0;
+        in.pose.x = 0;
+        when(100).request = 4;
+        tilted.step(in);
+        in.odom.x = 2.4;
+        in.pose.x = 2.4;
+        in.pose.pitch = 20 * deg;
+        tilted.step(when(101));
+        CHECK(tilted.state(101).state == static_cast<int>(Step::Approach));
+        tilted.step(when(111.5));
+        CHECK(tilted.state(111.5).tries == 2);
+        in.pose.pitch = 0;
+
+        // Out of reach on arrival (1.5 m up, on top of something): the try fails at once.
+        Collector far;
+        in.odom.x = 0;
+        in.pose.x = 0;
+        in.rocks = rocks_at({{4, 0.5, 0}}); // close: the detour is where the rover is
+        in.rocks.rock[0].z = 1.5f;
+        when(200).request = 4;
+        out = far.step(in);
+        CHECK(far.state(200).tries == 2);
+        CHECK(out.say.find("out of the arm's reach") != std::string::npos);
+
+        // --auto: the nearest rock within 2 m of the leg, not yet collected.
+        Collector auto_c;
+        in.odom.x = 0;
+        in.pose.x = 0;
+        in.route_goal = Goal{6, 0, 1, 0};
+        in.automatic = true;
+        in.rocks = rocks_at({{1, 3, 3}, {2, 4, 1}});
+        auto_c.step(when(300));
+        CHECK(auto_c.state(300).target == 2);
+        in.rocks = rocks_at({{1, 3, 3}});
+        Collector auto_none;
+        auto_none.step(when(301));
+        CHECK(auto_none.state(301).state == static_cast<int>(Step::Idle));
+        in.automatic = false;
+        std::printf("collector ok\n");
+    }
 }

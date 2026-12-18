@@ -200,3 +200,14 @@ struct Rocks {
     std::int32_t count{0};
     RockInfo rock[kMaxRocks]{};
 };
+
+/// What the collector is doing, for the viewer and tests. state: a collector Step.
+struct CollectorState {
+    double time{0};
+    std::int32_t state{0};
+    std::int32_t target{-1}; // the rock's id, or -1
+    std::int32_t tries{0};   // of the current pickup, from 1
+    std::int32_t collected{0};
+    std::int32_t failed{0}; // pickups given up
+    std::int32_t pad{0};
+};
