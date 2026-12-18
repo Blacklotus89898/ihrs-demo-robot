@@ -12,6 +12,7 @@ trap 'kill $(jobs -p) 2>/dev/null; wait' EXIT
 sleep 0.5 # sim3d creates /odom and /pose3d first
 ./elevation_mapper & # even on MAP=truth: viewer3d shows what the lidar saw
 ./terrain_map --source "$map" &
+./rock_detector --source "$map" &
 ./mux &
 ./controller --3d &
 ./planner --3d &

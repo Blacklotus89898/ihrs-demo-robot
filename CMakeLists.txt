@@ -13,11 +13,12 @@ list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get
 find_package(InHouseROS 0.11 REQUIRED)
 
 foreach(program sim controller planner mux teleop mapper path_planner arbiter
-        elevation_mapper terrain_map)
+        elevation_mapper terrain_map rock_detector)
   add_executable(${program} src/${program}.cpp)
   target_link_libraries(${program} PRIVATE ihrs::bridge)
 endforeach()
-foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map teleop)
+foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map teleop
+        rock_detector)
   target_link_libraries(${program} PRIVATE ihrs::algo)
 endforeach()
 

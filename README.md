@@ -177,6 +177,24 @@ ihrs topic pub /arm_cmd 0 0 0 0 0 0.15 --as f64x6 --segment /robot_arm_cmd --rat
 ihrs topic echo /arm_state --as f64x12   # time, 5 joints, opening, 2 pad forces, tip x y z
 ```
 
+### Finding rocks
+
+`rock_detector --source truth|sensors` publishes `/rocks` twice a second: the loose rocks the
+rover knows of, each with an id that stays the same, its centre and its size. From the truth
+they are `/rocks_true` minus those in the bin. From the sensors, the rover has to find them:
+
+- The height map is too coarse: each 10 cm cell averages a small rock into the ground around it.
+  It gives the ground level, and lidar points 3 cm above that level, or a bump in the map
+  (InHouseROS's `findBumps`), mark a place to look at.
+- A plane fitted to the raw points on the ground around that place, 16 to 40 cm out, decides:
+  points standing 2 cm above it, less than 16 cm apart, are a rock, placed at their mean
+  (within 5 cm of its true centre). Steep ground and the edges of boulders are not judged.
+- Lidar rays passing through a rock's place, 3 turns in a row, forget it: it was picked up.
+- `elevation_mapper` leaves out points within 1 m of the lidar: rocks carried in the gripper or
+  the bin would otherwise leave marks along the track.
+
+Each rock found is printed (`rock_detector: rock 3 at (7.08, 3.51), 0.06 m`), and each forgotten.
+
 ## Run it
 
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
