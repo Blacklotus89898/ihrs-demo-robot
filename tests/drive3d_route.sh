@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Lets the rover drive the first leg of its route on the hills, at 4 times real time, with
 # the terrain map from the truth or from its lidar. Checks that it reaches the far side of
-# the ridge by going around its end, never tilts 30 degrees, and that all programs exit
-# cleanly.
+# the ridge by going around its end, never tilts 30 degrees, and that all programs (viewer3d
+# too, without a screen, if it was built) exit cleanly.
 # Usage: drive3d_route.sh <folder with the programs> truth|sensors
 # SPEED=1 runs in real time (for slow builds such as sanitizers); LOGS=<folder> keeps the logs.
 set -euo pipefail
@@ -25,6 +25,8 @@ start controller --3d
 start arbiter
 for algo in astar prm rrt rrtstar; do start path_planner "$algo" --3d; done
 start planner --3d
+# The viewer too, without a screen: it must keep up and exit cleanly.
+[ -x "$bin/viewer3d" ] && SDL_VIDEODRIVER=offscreen start viewer3d --map "$map" "$logs/view.bmp"
 
 pose() { "$ihrs" topic echo /pose3d --as f64x7 --count 1 | tail -1; } # t x y z roll pitch yaw
 max_y=-9
@@ -55,6 +57,7 @@ for topic in /terrain /path /decision /goal; do
 done
 kill -INT "${pids[@]}"
 for p in "${pids[@]}"; do wait "$p" || { echo "exit $? from pid $p"; exit 1; }; done
+[ ! -x "$bin/viewer3d" ] || [ -s "$logs/view.bmp" ] || { echo "viewer3d saved no picture"; exit 1; }
 left="$(ls /dev/shm | grep -c '^robot_' || true)"
 [ "$left" == 0 ] || { echo "segments left behind: $(ls /dev/shm | grep '^robot_')"; exit 1; }
 echo "ok ($map)"

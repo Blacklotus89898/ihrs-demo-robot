@@ -142,7 +142,16 @@ rover has to find its north end, where the ridge fades out.
   It stops at 30 degrees, before the rover can tip over. Without a fresh path it waits,
   instead of driving straight at the goal as the 2D robot does.
 
-The viewer with the real and the seen terrain side by side comes next.
+![viewer3d: the real terrain, what the lidar saw, and the decision](docs/viewer3d.png)
+
+`viewer3d` (started by `run3d.sh` when SDL2 is found) shows the hills from above twice: the
+real terrain on the left, what the lidar has seen on the right, with the one the planners use
+marked. Each pane is shaded by height, with cells too steep to drive hatched red and unseen
+cells grey, and shows every path (the chosen one bold), the rover at its planning size and its
+trail. Below are the arbiter's scores, with the metres each path climbs (CLIMB) and its
+steepest slope (STP), plus the rover's roll and pitch. `run3d.sh` always runs the lidar mapper,
+so the right pane fills in on `MAP=truth` too. `viewer3d --map truth|sensors [picture.bmp]`
+runs it alone.
 
 ## Run it
 
@@ -172,7 +181,7 @@ pillar, drives a lap while the arbiter, the controller, the mux and the simulato
 with `kill -9` and restarted, and drives with `teleop` through a pipe. With MuJoCo, it also
 drives `sim3d` and checks its topics, its stop without commands and its pause, then lets the
 rover drive itself around the ridge to (6, 0), once on the real map and once on what its lidar
-saw, never tilting 30 degrees. Slow builds (sanitizers) can run it in real time:
+saw, never tilting 30 degrees, with `viewer3d` running offscreen. Slow builds (sanitizers) can run it in real time:
 `SPEED=1 tests/drive3d_route.sh <build folder> sensors`.
 
 What building this showed about InHouseROS: [docs/findings.md](docs/findings.md).

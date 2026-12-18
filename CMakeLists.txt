@@ -25,6 +25,8 @@ find_package(SDL2 QUIET)
 if(SDL2_FOUND)
   add_executable(viewer src/viewer.cpp)
   target_link_libraries(viewer PRIVATE ihrs::bridge SDL2::SDL2)
+  add_executable(viewer3d src/viewer3d.cpp) # the hills from above; needs no MuJoCo
+  target_link_libraries(viewer3d PRIVATE ihrs::bridge ihrs::algo SDL2::SDL2)
 else()
   message(STATUS "SDL2 not found: building without the viewer")
 endif()

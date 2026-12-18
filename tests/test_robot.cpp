@@ -5,6 +5,7 @@
 #include "../src/lidar3d.hpp"
 #include "../src/terrain.hpp"
 #include "../src/terrain_mapping.hpp"
+#include "../src/terrain_colors.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -348,4 +349,33 @@ int main() {
     steep.pitch = 31 * deg;
     CHECK(autopilot(&line, east, here, &steep).speed == 0);
     std::printf("slopes ok\n");
+
+    // The viewer's terrain picture: north up, unknown grey, blocked hatched red, higher is
+    // brighter.
+    auto shades = std::make_unique<TerrainMap>();
+    for (int k = 0; k < kElevationCells * kElevationCells; ++k) {
+        shades->h[k] = 0;
+        shades->cost[k] = 0;
+    }
+    const auto at = [&](int i, int j) { return j * kElevationCells + i; };
+    shades->cost[at(0, 0)] = kUnknown;
+    shades->h[at(0, 0)] = std::numeric_limits<float>::quiet_NaN();
+    shades->cost[at(1, 0)] = kCellBlocked; // on a stripe: (1 + 0) % 4 < 2
+    shades->cost[at(2, 0)] = kCellBlocked; // between stripes
+    shades->h[at(3, 0)] = 1.5F;
+    std::vector<std::uint32_t> pixels;
+    terrain_pixels(*shades, pixels);
+    CHECK(pixels.size() == static_cast<std::size_t>(kElevationCells * kElevationCells));
+    const auto pixel = [&](int i, int j) { // row 0 of the picture is the north edge
+        return pixels[static_cast<std::size_t>((kElevationCells - 1 - j) * kElevationCells + i)];
+    };
+    const auto red = [](std::uint32_t c) { return static_cast<int>(c >> 16 & 0xFF); };
+    const auto green = [](std::uint32_t c) { return static_cast<int>(c >> 8 & 0xFF); };
+    const auto bright = [&](std::uint32_t c) { return red(c) + green(c) + static_cast<int>(c & 0xFF); };
+    CHECK(pixel(0, 0) == kUnknownPixel);
+    CHECK(red(pixel(1, 0)) > 2 * green(pixel(1, 0)) && red(pixel(2, 0)) > 2 * green(pixel(2, 0)));
+    CHECK(bright(pixel(1, 0)) > bright(pixel(2, 0)));
+    CHECK(bright(pixel(3, 0)) > bright(pixel(4, 0)));
+    CHECK((pixel(4, 0) >> 24) == 0xFF);
+    std::printf("terrain colours ok\n");
 }
