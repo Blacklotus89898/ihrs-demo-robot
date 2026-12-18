@@ -6,8 +6,10 @@
 #include "../src/terrain.hpp"
 #include "../src/terrain_mapping.hpp"
 #include "../src/terrain_colors.hpp"
+#include "../src/arm.hpp"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <memory>
 #include <cmath>
@@ -378,4 +380,78 @@ int main() {
     CHECK(bright(pixel(3, 0)) > bright(pixel(4, 0)));
     CHECK((pixel(4, 0) >> 24) == 0xFF);
     std::printf("terrain colours ok\n");
+
+    // The arm: the IK and the forward kinematics agree, in the rover frame.
+    const double down = std::numbers::pi / 2;
+    const auto near = [](const std::array<double, 3>& tip, double x, double y, double z) {
+        return std::hypot(tip[0] - x, tip[1] - y, tip[2] - z) < 1e-6;
+    };
+    const auto in_limits = [](const ArmCommand& c) {
+        const ReachArmJoints& lo = kArmLimits.min;
+        const ReachArmJoints& hi = kArmLimits.max;
+        const double l[5] = {lo.waist, lo.shoulder, lo.elbow, lo.wrist_pitch, lo.wrist_roll};
+        const double h[5] = {hi.waist, hi.shoulder, hi.elbow, hi.wrist_pitch, hi.wrist_roll};
+        for (int k = 0; k < 5; ++k) {
+            if (!(c.joint[k] >= l[k] && c.joint[k] <= h[k])) {
+                return false;
+            }
+        }
+        return c.opening >= 0 && c.opening <= kMaxOpening;
+    };
+    const double tips[][3] = {{0.6, 0, -0.12}, {0.7, 0.3, -0.1}, {0.5, -0.2, 0}};
+    for (const auto& t : tips) {
+        const auto c = arm_reach(t[0], t[1], t[2], down, 0, 0.1);
+        CHECK(c.has_value() && near(arm_tip(c->joint), t[0], t[1], t[2]) && in_limits(*c));
+    }
+    CHECK(near(arm_tip(arm_stow().joint), 0.40, 0, 0.35) && in_limits(arm_stow()));
+    CHECK(near(arm_tip(arm_over_bin().joint), -0.18, 0, 0.30) && in_limits(arm_over_bin()));
+    // A rock's centre on flat ground, 0.3 and 0.6 m ahead of the arm's base.
+    CHECK(arm_reach(0.55, 0, -0.12, down, 0, 0.1).has_value());
+    CHECK(arm_reach(0.85, 0, -0.12, down, 0, 0.1).has_value());
+    CHECK(!arm_reach(1.5, 0, -0.12, down, 0, 0.1).has_value());
+
+    // Jogging the arm from the keyboard.
+    ArmJog jog;
+    CHECK(!jog.press('w') && !jog.seeded); // no arm state yet: nothing to jog from
+    ArmState state;
+    state.joint[0] = 0.3;
+    state.joint[2] = -1.0;
+    state.opening = 0.05;
+    jog.seed(state);
+    CHECK(jog.press('w') && std::abs(jog.command.joint[0] - 0.35) < 1e-12);
+    CHECK(jog.press('d') && jog.press('w') && std::abs(jog.command.joint[1] - 0.05) < 1e-12);
+    CHECK(jog.press('a') && jog.press('a') && jog.selected == 4);
+    CHECK(jog.press('d') && jog.selected == 0);
+    for (int k = 0; k < 100; ++k) {
+        jog.press(']');
+    }
+    CHECK(jog.command.opening == kMaxOpening);
+    for (int k = 0; k < 100; ++k) {
+        jog.press('[');
+    }
+    CHECK(jog.command.opening == 0);
+    for (int k = 0; k < 200; ++k) {
+        jog.press('w');
+    }
+    CHECK(jog.command.joint[0] == kArmLimits.max.waist);
+    CHECK(!jog.press('x'));
+    CHECK(jog.press('h') && near(arm_tip(jog.command.joint), 0.40, 0, 0.35));
+    std::printf("arm ok\n");
+
+    // The loose rocks lie on gentle ground, apart from the big rocks and the terrain probes.
+    const auto sample_list = sample_rocks();
+    CHECK(sample_list.size() == 6);
+    for (const SampleRock& r : sample_list) {
+        CHECK(r.size >= 0.06 && r.size <= 0.12 && r.mass >= 0.2 && r.mass <= 0.8);
+        CHECK(terrain_slope(r.x, r.y) < 12 * std::numbers::pi / 180);
+        for (const Rock& big : terrain_rocks()) {
+            CHECK(std::hypot(big.x - r.x, big.y - r.y) >= 0.5);
+        }
+        const double probes[][2] = {{3, -2}, {-4, 2.5}, {6, 5}};
+        for (const auto& p : probes) {
+            CHECK(std::hypot(p[0] - r.x, p[1] - r.y) >= 1.0);
+        }
+        CHECK(world_height(r.x, r.y) == terrain_height(r.x, r.y)); // not in the true map
+    }
+    std::printf("sample rocks ok\n");
 }

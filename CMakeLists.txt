@@ -10,14 +10,14 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 
 list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get_inhouseros.sh
-find_package(InHouseROS 0.10 REQUIRED)
+find_package(InHouseROS 0.11 REQUIRED)
 
 foreach(program sim controller planner mux teleop mapper path_planner arbiter
         elevation_mapper terrain_map)
   add_executable(${program} src/${program}.cpp)
   target_link_libraries(${program} PRIVATE ihrs::bridge)
 endforeach()
-foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map)
+foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map teleop)
   target_link_libraries(${program} PRIVATE ihrs::algo)
 endforeach()
 

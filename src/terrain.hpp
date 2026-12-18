@@ -26,6 +26,20 @@ inline std::vector<Rock> terrain_rocks() {
 }
 
 /// Ground height without the rocks, in metres, always >= 0.
+/// A loose rock for the arm to collect: not part of the ground or of the true height map.
+struct SampleRock {
+    double x, y;  // where it is dropped
+    double size;  // m across
+    double mass;  // kg
+    unsigned seed; // for its shape
+};
+
+/// Six, beside the route, on gentle ground.
+inline std::vector<SampleRock> sample_rocks() {
+    return {{0.8, -1.0, 0.08, 0.4, 1},  {4.5, -1.0, 0.10, 0.6, 2}, {7.0, 1.5, 0.06, 0.2, 3},
+            {7.1, 3.5, 0.12, 0.8, 4},   {-1.0, 3.0, 0.09, 0.5, 5}, {-1.0, 1.2, 0.07, 0.3, 6}};
+}
+
 inline double terrain_height(double x, double y) {
     struct Hill {
         double x, y, height, width;
