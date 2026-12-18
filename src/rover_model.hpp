@@ -68,7 +68,7 @@ inline std::string rover_mjcf() {
     xml += "    </body>\n  </worldbody>\n  <actuator>\n";
     for (const auto& w : wheels) {
         std::snprintf(line, sizeof line,
-                      "    <velocity name=\"motor_%s\" joint=\"%s\" kv=\"6\" ctrlrange=\"%g %g\" "
+                      "    <velocity name=\"motor_%s\" joint=\"%s\" kv=\"40\" ctrlrange=\"%g %g\" "
                       "forcerange=\"-25 25\" forcelimited=\"true\"/>\n",
                       w.name, w.name, -kMaxWheelSpeed3d, kMaxWheelSpeed3d);
         xml += line;
