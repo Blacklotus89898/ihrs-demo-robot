@@ -1,5 +1,5 @@
-// Plans a path from the robot to its goal on the map, with one planner, every second and
-// whenever the goal changes. Publishes it with its length, clearance, turning and the time
+// Plans a path from the robot to its goal on the map, with one planner, every simulated
+// second and whenever the goal changes. Publishes it with its length, clearance, turning and the time
 // it took. Usage: path_planner astar|prm|rrt|rrtstar
 #include "link.hpp"
 #include "planning.hpp"
@@ -20,11 +20,12 @@ public:
         if (!where_ || !goal_value_ || !map_value_) {
             return;
         }
-        const auto now = std::chrono::steady_clock::now();
-        if (goal_value_->waypoint == planned_for_ && now - last_ < std::chrono::seconds(1)) {
+        // Odometry time is simulated time: this keeps up when the simulator runs faster.
+        if (goal_value_->waypoint == planned_for_ && where_->time - last_ < 1.0 &&
+            where_->time >= last_) {
             return;
         }
-        last_ = now;
+        last_ = where_->time;
         planned_for_ = goal_value_->waypoint;
         const Terrain terrain = terrain_of(*map_value_);
         const Vector2 start(where_->x, where_->y);
@@ -41,7 +42,7 @@ private:
     PlannerId id_;
     std::uint32_t seed_ = 0;
     int planned_for_ = -1;
-    std::chrono::steady_clock::time_point last_;
+    double last_ = 0; // simulated s of the last plan
     std::optional<Odom> where_;
     std::optional<Goal> goal_value_;
     std::optional<Map> map_value_;
@@ -67,5 +68,5 @@ int main(int argc, char** argv) {
     ihrs::core::Executor exec(ctx);
     PathPlanner planner(ctx.create_node(std::string("path_") + kArgs[id]),
                         static_cast<PlannerId>(id));
-    run(exec, planner, 10);
+    run(exec, planner, 50); // checks often, plans once per simulated second
 }

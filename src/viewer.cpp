@@ -15,6 +15,7 @@
 #include <deque>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <numbers>
 #include <stdexcept>
@@ -32,6 +33,10 @@ public:
           }, ihrs::ipc::Start::Latest),
           map_in_(node, "/map", [this](const Map& m) { map_ = m; }, ihrs::ipc::Start::Latest),
           scan_in_(node, "/scan", [this](const Scan& s) { scan_ = s; }),
+          clock_in_(node, "/clock", [this](const SimClock& c) {
+              clock_ = c;
+              last_clock_ = std::chrono::steady_clock::now();
+          }, ihrs::ipc::Start::Latest),
           decision_in_(node, "/decision", [this](const Decision& d) { decision_ = d; },
                        ihrs::ipc::Start::Latest),
           paths_in_{{node, kPlannerTopics[kAStar], [this](const Path& p) { store(p); }},
@@ -88,8 +93,8 @@ public:
         for (std::size_t i = 1; i < trail_.size(); ++i) {
             line(trail_[i - 1].first, trail_[i - 1].second, trail_[i].first, trail_[i].second);
         }
-        // Grey when the simulator is silent.
-        const bool live = std::chrono::steady_clock::now() - last_odom_ < std::chrono::milliseconds(300);
+        // Grey when the simulator is silent (paused is not silent: it still sends /clock).
+        const bool live = std::chrono::steady_clock::now() - last_clock_ < std::chrono::milliseconds(300);
         live ? color(90, 220, 140) : color(120, 120, 120);
         disc(robot_.x, robot_.y, 0.15);
         color(18, 20, 26);
@@ -157,6 +162,14 @@ private:
         std::snprintf(buf, sizeof buf, "WAYPOINT %d", decision_.waypoint);
         color(150, 156, 175);
         text(x, 52, buf);
+        // The simulated time, top right: paused in red, faster or slower in yellow.
+        std::snprintf(buf, sizeof buf, clock_.speed == 0 ? "PAUSED" : "X%g", clock_.speed);
+        clock_.speed == 0 ? color(235, 80, 80) : clock_.speed == 1 ? color(110, 116, 135)
+                                                                  : color(255, 190, 60);
+        text(kView + kPanel - 14 - 12 * static_cast<int>(std::strlen(buf)), 22, buf);
+        std::snprintf(buf, sizeof buf, "%.1f S", clock_.time);
+        color(110, 116, 135);
+        text(kView + kPanel - 14 - 12 * static_cast<int>(std::strlen(buf)), 52, buf);
         if (w >= 0 && w < kPlanners) {
             color(kColors[w][0], kColors[w][1], kColors[w][2]);
             std::snprintf(buf, sizeof buf, "FOLLOWING %s", kPlannerNames[w]);
@@ -245,7 +258,6 @@ private:
             trail_.clear(); // the simulator restarted
         }
         robot_ = o;
-        last_odom_ = std::chrono::steady_clock::now();
         trail_.emplace_back(o.x, o.y);
         if (trail_.size() > kTrail) {
             trail_.pop_front();
@@ -268,7 +280,6 @@ private:
     ihrs::core::Executor& exec_;
     SDL_Renderer* renderer_;
     Odom robot_;
-    std::chrono::steady_clock::time_point last_odom_;
     std::deque<std::pair<double, double>> trail_;
     std::map<int, std::pair<double, double>> goals_;
     int current_ = -1;
@@ -279,6 +290,9 @@ private:
     Input<Goal> goal_;
     Input<Map> map_in_;
     Input<Scan> scan_in_;
+    SimClock clock_{};
+    std::chrono::steady_clock::time_point last_clock_;
+    Input<SimClock> clock_in_;
     Decision decision_{};
     Path paths_[kPlanners]{};
     Input<Decision> decision_in_;

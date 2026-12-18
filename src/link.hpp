@@ -5,6 +5,8 @@
 #include <ihrs/core/executor.hpp>
 #include <ihrs/core/typed.hpp>
 
+#include "messages.hpp"
+
 #include <csignal>
 #include <functional>
 #include <iostream>
@@ -41,6 +43,23 @@ public:
 private:
     std::shared_ptr<ihrs::core::Sub<T>> sub_; // before the source, which may deliver at once
     ihrs::bridge::ShmRingTopicSource<T> source_;
+};
+
+/// The simulator's time, from /clock: timeouts measured with it pause with the simulator and
+/// scale with its speed, also when a recording is played back.
+class SimTime {
+public:
+    explicit SimTime(ihrs::core::NodeHandle node)
+        : clock_(node, "/clock", [this](const SimClock& c) { last_ = c; },
+                 ihrs::ipc::Start::Latest) {}
+
+    /// Simulated seconds; negative until the first /clock arrives.
+    [[nodiscard]] double now() const { return last_.time; }
+    [[nodiscard]] double speed() const { return last_.speed; }
+
+private:
+    SimClock last_{-1, 1};
+    Input<SimClock> clock_;
 };
 
 inline ihrs::core::Executor* g_executor = nullptr; // for the signal handler
