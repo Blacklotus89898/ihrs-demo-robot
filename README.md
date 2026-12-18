@@ -81,6 +81,33 @@ ihrs bag info runs/lap.bag
 some topics. Played back, `/odom`, `/scan`, `/map`, the paths and the decisions reach the
 viewer as if the robot ran; nothing is computed again.
 
+## A rover on hills (3D)
+
+![The rover in MuJoCo, the ridge ahead](docs/sim3d.png)
+
+`sim3d` replaces `sim` with a four-wheeled rover on 16 m x 16 m of hills, simulated by
+[MuJoCo](https://mujoco.org). It is optional: `scripts/get_mujoco.sh` downloads MuJoCo 4.2.0
+(checked against a pinned hash) into `.deps/`, and CMake builds `sim3d` when it finds it.
+
+```bash
+scripts/get_mujoco.sh && cmake -B build && cmake --build build -j
+./build/sim3d --view                 # a 3D window that follows the rover; drag to turn, wheel to zoom
+./build/mux & ./build/teleop         # drive it from the terminal, as in 2D
+```
+
+It takes `/cmd_vel` and `/sim_speed` and publishes `/odom`, `/imu` and `/clock` like `sim`, so
+teleop, the mux, pause and speed, and `ihrs bag` work with it. Only a 3D rover has:
+
+| Topic | What | Rate |
+| :--- | :--- | :--- |
+| `/pose3d` | x, y, z, roll, pitch, yaw | 200 Hz |
+| `/imu3d` | acceleration and turn rate on 3 axes | 200 Hz |
+| `/points` | a 3D lidar: 16 rings from -15 to +15 degrees x 360 beams, 15 m, world frame, NaN for a miss | 10 Hz |
+| `/elevation_true` | the true height map, 160 x 160 cells of 0.1 m, rocks included | 1 Hz |
+
+The ridge at x = 3 is too steep to climb: drive straight at it and the rover flips over. The
+planners and the map of what the rover has seen come next.
+
 ## Run it
 
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
@@ -106,7 +133,8 @@ ihrs topic pub /teleop 0.3 0 --as f64x2 --segment /robot_teleop   # drive withou
 
 `ctest --test-dir build` checks the steering, the map and each planner's path around the
 pillar, drives a lap while the arbiter, the controller, the mux and the simulator are killed
-with `kill -9` and restarted, and drives with `teleop` through a pipe.
+with `kill -9` and restarted, and drives with `teleop` through a pipe. With MuJoCo, it also
+drives `sim3d` and checks its topics, its stop without commands and its pause.
 
 What building this showed about InHouseROS: [docs/findings.md](docs/findings.md).
 
