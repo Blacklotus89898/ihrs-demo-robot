@@ -153,6 +153,30 @@ steepest slope (STP), plus the rover's roll and pitch. `run3d.sh` always runs th
 so the right pane fills in on `MAP=truth` too. `viewer3d --map truth|sensors [picture.bmp]`
 runs it alone.
 
+### The arm
+
+The rover carries a 5-joint arm on the front of its deck (waist, shoulder, elbow, wrist pitch,
+wrist roll; links of 0.35, 0.30 and 0.18 m), a two-finger gripper that opens to 15 cm, and a
+bin on the rear. Six loose rocks of 6 to 12 cm lie beside the route. The lidar sees the rocks,
+but `/elevation_true` does not include them. Each joint turns at most 0.8 rad/s; faster swings
+throw a held rock out of the fingers.
+
+| Topic | What | Rate |
+| :--- | :--- | :--- |
+| `/arm_cmd` | 5 joint targets (rad), the opening between the fingers (m) | from the mux |
+| `/arm_state` | joints, opening, each finger pad's force (N), the tool tip in the rover's frame | 50 Hz |
+| `/rocks_true` | each loose rock: id, centre, size, whether it is in the bin | 2 Hz |
+
+From the keyboard: in `teleop`, `m` switches to the arm (the rover holds still), `t` takes
+control, `w`/`s` move a joint, `a`/`d` pick which, `[` and `]` close and open the gripper, and
+`h` folds the arm back. The mux passes `/arm_teleop` on to `/arm_cmd`, or `/arm_auto` when the
+keyboard is quiet. Without the mux, set the joints from the terminal:
+
+```bash
+ihrs topic pub /arm_cmd 0 0 0 0 0 0.15 --as f64x6 --segment /robot_arm_cmd --rate 20  # straight out
+ihrs topic echo /arm_state --as f64x12   # time, 5 joints, opening, 2 pad forces, tip x y z
+```
+
 ## Run it
 
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.

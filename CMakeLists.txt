@@ -66,6 +66,8 @@ add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE
 add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE_DIR:sim>)
 if(TARGET sim3d)
   add_test(NAME arm_sim COMMAND test_arm_sim)
+  add_test(NAME arm_teleop
+           COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)
   foreach(map truth sensors)
     add_test(NAME drive3d_route_${map}
