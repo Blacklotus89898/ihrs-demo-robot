@@ -6,6 +6,33 @@ RRT*. An arbiter scores their paths and picks the one to follow. Its parts are s
 programs that talk through shared memory with
 [InHouseROS](https://github.com/Blacklotus89898/InHouseROS).
 
+It also has a four-wheeled rover on hills, simulated by MuJoCo, with a five-joint arm: it
+maps the terrain with a 3D lidar, finds loose rocks, and collects them into a bin on its deck,
+when asked or by itself. See [A rover on hills](#a-rover-on-hills-3d).
+
+## Quick start
+
+On Ubuntu 22.04 or later (other Linux: the same tools by their names there):
+
+```bash
+sudo apt install build-essential cmake git curl libsdl2-dev tmux
+git clone https://github.com/Blacklotus89898/ihrs-demo-robot.git && cd ihrs-demo-robot
+scripts/get_inhouseros.sh   # builds InHouseROS v0.11.0 into .deps/ (a few minutes)
+scripts/get_mujoco.sh       # optional: MuJoCo 4.2.0 for the 3D rover
+cmake -B build && cmake --build build -j
+ctest --test-dir build      # optional: under 2 minutes
+```
+
+Then one of:
+
+```bash
+./run.sh                               # the 2D robot crossing the room, with its viewer
+./watch.sh                             # the same in tmux, with teleop and live topics
+MAP=truth AUTO=1 VIEW=1 ./run3d.sh     # the 3D rover: drives its route, collects the rocks
+```
+
+Ctrl+C stops everything. [Run it](#run-it) has the details and the command-line tools.
+
 ![The viewer: the map, the lidar hits (red), the robot, its trail, every planner's path (the chosen one bold) and, on the right, the decision with each planner's score](docs/viewer.png)
 
 | Program | Reads | Publishes | Rate |
@@ -94,6 +121,19 @@ scripts/get_mujoco.sh && cmake -B build && cmake --build build -j
 ./build/sim3d --view                 # a 3D window that follows the rover; drag to turn, wheel to zoom
 ./build/mux & ./build/teleop         # drive it from the terminal, as in 2D
 ```
+
+`./run3d.sh` starts all of the 3D programs:
+
+| Program | Does |
+| :--- | :--- |
+| `sim3d` | the rover, its arm, the rocks and the hills; lidar, IMU, pose |
+| `elevation_mapper` | a height map from the lidar (`/elevation`) |
+| `terrain_map --source truth\|sensors` | slopes and steps of the real or the seen heights (`/terrain`) |
+| `path_planner <algo> --3d`, `arbiter`, `controller --3d`, `planner --3d` | plan, choose and follow paths around the ridge |
+| `rock_detector --source truth\|sensors` | the loose rocks (`/rocks`) |
+| `collector [--auto]` | picks rocks up into the bin (`/collect`, `/collector`) |
+| `mux` | passes on the keyboard's or the automatic commands, for wheels and arm |
+| `viewer3d` (needs SDL2) | the real and the seen terrain, the paths and the decision |
 
 It takes `/cmd_vel` and `/sim_speed` and publishes `/odom`, `/imu` and `/clock` like `sim`, so
 teleop, the mux, pause and speed, and `ihrs bag` work with it. Only a 3D rover has:
@@ -232,7 +272,7 @@ about 4 minutes; from the lidar, a few grips fail and some rocks take several tr
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.10.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.11.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
