@@ -15,7 +15,8 @@ public:
     PathPlanner(ihrs::core::NodeHandle node, PlannerId id, bool hills)
         : id_(id), tune_(hills ? kHillsTuning : kRoomTuning), path_(node, kPlannerTopics[id]),
           odom_(node, "/odom", [this](const Odom& o) { where_ = o; }),
-          goal_(node, "/goal", [this](const Goal& g) { goal_value_ = g; }, ihrs::ipc::Start::Latest) {
+          goal_(node, "/goal", [this](const Goal& g) { goal_value_ = g; },
+                ihrs::ipc::Start::Latest) {
         // One map or the other: a planner on the hills does not read the room's /map.
         if (hills) {
             terrain_in_ = std::make_unique<Input<TerrainMap>>(

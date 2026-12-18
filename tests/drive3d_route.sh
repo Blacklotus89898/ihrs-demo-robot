@@ -42,7 +42,9 @@ echo "last pose: t=$t x=$x y=$y roll=$roll pitch=$pitch; furthest north: $max_y"
 grep -m1 -A5 "following" "$logs/arbiter.log" || true
 if [ "$reached" != 1 ]; then
   echo "waypoint 1 not reached"
-  for log in arbiter controller_--3d terrain_map_--source; do echo "--- $log"; tail -12 "$logs/$log.log"; done
+  for log in arbiter controller_--3d terrain_map_--source; do
+    echo "--- $log"; tail -12 "$logs/$log.log"
+  done
   exit 1
 fi
 awk -v y="$max_y" 'BEGIN { exit !(y > 2.5) }' || { echo "did not go around the ridge"; exit 1; }
