@@ -40,5 +40,12 @@ int main() {
         route.advance(s);
     }
     CHECK(route.goal().lap == 2);
+
+    // The keyboard wins while it keeps sending; then the controller; then nothing.
+    CHECK(pick_source(0.01, 0.01) == Source::Teleop);
+    CHECK(pick_source(0.01, 0.6) == Source::Auto);
+    CHECK(pick_source(0.01, -1) == Source::Auto);
+    CHECK(pick_source(0.4, 0.6) == Source::None);
+    CHECK(pick_source(-1, -1) == Source::None);
     std::printf("two laps in %.1f s\n", s.time);
 }
