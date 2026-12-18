@@ -26,7 +26,7 @@ to stop, and `t` again to give control back.
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.5.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.6.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
@@ -41,6 +41,7 @@ export PATH=$PWD/.deps/install/bin:$PATH
 ihrs topic top --as /odom=f64x6    # all topics, live
 ihrs topic hz /odom --for 2
 ihrs topic echo /odom --as f64x6   # time, x, y, heading, speed, turn rate
+ihrs topic pub /teleop 0.3 0 --as f64x2 --segment /robot_teleop   # drive without teleop
 ```
 
 `ctest --test-dir build` checks the steering, drives a lap while the controller, the mux and
