@@ -28,5 +28,6 @@ jobs:
           download || download || download
           sudo apt-get install -y --no-upgrade --no-download $packages
       - run: scripts/get_inhouseros.sh
+      - run: scripts/get_mujoco.sh
       - run: cmake -B build && cmake --build build -j"$(nproc)"
       - run: ctest --test-dir build --output-on-failure
