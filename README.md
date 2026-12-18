@@ -218,6 +218,11 @@ route ahead, then goes back to the route. For each rock it:
    place not reached within 60 s, or 10 s tilted over 15 degrees, starts again from a fresh
    approach, up to 3 tries.
 
+The keyboard wins: `teleop` in arm mode overrides `/arm_auto` while it keeps sending, and the
+collector's steps go on with their timing meanwhile, so a pickup the keyboard got in the way of
+usually ends in a retry. If `collector` stops mid-pickup, `planner` drops its detour after 2
+simulated seconds without one and goes back to the route.
+
 `/collector` says what it is doing (step, target, try, collected, given up), and each step is
 printed (`collector: lifting rock 3 (try 2)`). With rocks from the truth it collects all six in
 about 4 minutes; from the lidar, a few grips fail and some rocks take several tries.

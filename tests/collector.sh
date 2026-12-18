@@ -17,6 +17,7 @@ start rock_detector --source truth
 start mux
 start planner --3d
 start collector
+collector_pid=$!
 sleep 2
 
 "$ihrs" topic pub /collect 7 --as f64 --segment /robot_collect --count 1 >/dev/null
@@ -47,6 +48,13 @@ echo "collector: state $state target $target"
 sleep 0.5
 grep -q "busy with rock 0" "$logs/collector.log" || { echo "/collect while busy not refused"; exit 1; }
 grep -q "planner: detour to" "$logs/planner.log" || { echo "planner said nothing"; exit 1; }
+
+# The collector stops mid-pickup: the planner drops its detour and goes back to the route.
+kill -INT "$collector_pid"
+wait "$collector_pid" || { echo "collector exit $?"; exit 1; }
+sleep 3
+grep -q "back on the route" "$logs/planner.log" || { echo "the detour outlived the collector"; exit 1; }
+unset 'pids[-1]'
 
 kill -INT "${pids[@]}"
 for p in "${pids[@]}"; do wait "$p" || { echo "exit $? from pid $p"; exit 1; }; done
