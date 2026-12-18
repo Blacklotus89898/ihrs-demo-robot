@@ -22,13 +22,14 @@ sleep 0.5
 "$bin/controller" & controller=$!
 sleep 0.5
 "$bin/mux" & mux=$!
+"$bin/mapper" &
 sleep 0.5
 "$bin/sim" & sim=$!
 sleep 2
 
 list="$("$ihrs" topic list)"
 echo "$list"
-for topic in /odom /imu /cmd_vel /cmd_vel_auto /goal; do
+for topic in /odom /imu /scan /map /cmd_vel /cmd_vel_auto /goal; do
   grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
 done
 

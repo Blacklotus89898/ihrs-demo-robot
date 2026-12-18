@@ -1,7 +1,8 @@
-// Draws the robot, its trail and the goals it was sent to.
+// Draws the map, the lidar's latest hits, the robot, its trail and the goals it was sent to.
 // Usage: viewer [picture.bmp]   saves the last frame when it ends
 #include "link.hpp"
 #include "messages.hpp"
+#include "world.hpp"
 
 #include <SDL.h>
 
@@ -10,7 +11,9 @@
 #include <cmath>
 #include <cstddef>
 #include <deque>
+#include <cstdint>
 #include <map>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -23,7 +26,9 @@ public:
           goal_(node, "/goal", [this](const Goal& g) {
               goals_[g.waypoint] = {g.x, g.y};
               current_ = g.waypoint;
-          }, ihrs::ipc::Start::Latest) {}
+          }, ihrs::ipc::Start::Latest),
+          map_in_(node, "/map", [this](const Map& m) { map_ = m; }, ihrs::ipc::Start::Latest),
+          scan_in_(node, "/scan", [this](const Scan& s) { scan_ = s; }) {}
 
     void on_update(double) override {
         SDL_Event event;
@@ -39,10 +44,31 @@ public:
     void draw() const {
         color(18, 20, 26);
         SDL_RenderClear(renderer_);
+        draw_map();
         color(38, 42, 52);
         for (int i = -4; i <= 8; ++i) { // a line every half metre
             line(i * 0.5, -2, i * 0.5, 4);
             line(-2, i * 0.5, 4, i * 0.5);
+        }
+        color(70, 76, 92); // the real room, to compare with the map
+        for (const Segment& w : world_.walls) {
+            line(w.x1, w.y1, w.x2, w.y2);
+        }
+        for (const Circle& c : world_.pillars) {
+            for (int i = 0; i < 48; ++i) {
+                const double a = i * 2 * std::numbers::pi / 48;
+                const double b = (i + 1) * 2 * std::numbers::pi / 48;
+                line(c.x + c.radius * std::cos(a), c.y + c.radius * std::sin(a),
+                     c.x + c.radius * std::cos(b), c.y + c.radius * std::sin(b));
+            }
+        }
+        color(235, 80, 80); // where the last scan hit something
+        for (int i = 0; i < kBeams; ++i) {
+            if (scan_.range[i] < kLidarRange) {
+                const double a = scan_.theta + i * 2 * std::numbers::pi / kBeams;
+                const double r = scan_.range[i];
+                disc(scan_.x + r * std::cos(a), scan_.y + r * std::sin(a), 0.012);
+            }
         }
         for (const auto& [index, p] : goals_) {
             index == current_ ? color(255, 190, 60) : color(90, 98, 115);
@@ -67,6 +93,25 @@ public:
 
 private:
     static constexpr double kScale = 150; // pixels per metre
+
+    /// Free cells dark, occupied ones light, unknown ones not drawn.
+    void draw_map() const {
+        for (int j = 0; j < map_.height; ++j) {
+            for (int i = 0; i < map_.width; ++i) {
+                const std::uint8_t p = map_.cell[j * map_.width + i];
+                if (p == kUnknown) {
+                    continue;
+                }
+                const auto shade = static_cast<Uint8>(26 + p * 2);
+                color(shade, shade, static_cast<Uint8>(shade + 8));
+                const double x = map_.origin_x + i * map_.resolution;
+                const double y = map_.origin_y + (j + 1) * map_.resolution;
+                const SDL_FRect cell{px(x), py(y), static_cast<float>(map_.resolution * kScale),
+                                     static_cast<float>(map_.resolution * kScale)};
+                SDL_RenderFillRectF(renderer_, &cell);
+            }
+        }
+    }
     static constexpr std::size_t kTrail = 4000;
 
     void on_odom(const Odom& o) {
@@ -101,8 +146,13 @@ private:
     std::deque<std::pair<double, double>> trail_;
     std::map<int, std::pair<double, double>> goals_;
     int current_ = -1;
+    World world_ = demo_world();
+    Map map_{};
+    Scan scan_{};
     Input<Odom> odom_;
     Input<Goal> goal_;
+    Input<Map> map_in_;
+    Input<Scan> scan_in_;
 };
 
 int main(int argc, char** argv) {

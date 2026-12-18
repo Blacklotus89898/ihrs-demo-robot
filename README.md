@@ -1,18 +1,19 @@
 # ihrs demo robot
 
-A simulated two-wheeled robot that drives around a square. Its parts are separate programs
+A simulated two-wheeled robot that drives around a square in a room, and maps the room with its lidar. Its parts are separate programs
 that talk through shared memory with [InHouseROS](https://github.com/Blacklotus89898/InHouseROS).
 
-![The viewer: the robot, its trail and four waypoints](docs/viewer.png)
+![The viewer: the map (light walls), the lidar hits (red), the robot, its trail and its waypoints](docs/viewer.png)
 
 | Program | Reads | Publishes | Rate |
 | :--- | :--- | :--- | --: |
-| `sim` | `/cmd_vel` | `/odom`, `/imu` | 200 Hz |
+| `sim` | `/cmd_vel` | `/odom`, `/imu`; `/scan` (360 beams, 4 m) | 200 Hz; 10 Hz |
+| `mapper` | `/scan` | `/map` (occupancy grid, 5 cm cells, from `ihrs::algo`) | 2 Hz |
 | `controller` | `/odom`, `/goal` | `/cmd_vel_auto` | 50 Hz |
 | `mux` | `/cmd_vel_auto`, `/teleop` | `/cmd_vel` | 50 Hz |
 | `teleop` | the keyboard | `/teleop` | 20 Hz while driving |
 | `planner` | `/odom` | `/goal` | at each waypoint |
-| `viewer` (needs SDL2) | `/odom`, `/goal` | | 60 Hz |
+| `viewer` (needs SDL2) | `/odom`, `/goal`, `/map`, `/scan` | | 60 Hz |
 
 Start them in any order. Kill any of them, start it again, and the robot carries on; without
 the controller it stops after 0.3 s.
@@ -26,7 +27,7 @@ to stop, and `t` again to give control back.
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.6.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.7.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
