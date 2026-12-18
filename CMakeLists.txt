@@ -13,11 +13,12 @@ list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get
 find_package(InHouseROS 0.11 REQUIRED)
 
 foreach(program sim controller planner mux teleop mapper path_planner arbiter
-        elevation_mapper terrain_map)
+        elevation_mapper terrain_map rock_detector)
   add_executable(${program} src/${program}.cpp)
   target_link_libraries(${program} PRIVATE ihrs::bridge)
 endforeach()
-foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map teleop)
+foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map teleop
+        rock_detector)
   target_link_libraries(${program} PRIVATE ihrs::algo)
 endforeach()
 
@@ -43,10 +44,13 @@ if(IHRS_DEMO_MUJOCO AND mujoco_FOUND)
   target_link_libraries(sim3d PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
   add_executable(test_arm_sim tests/test_arm_sim.cpp) # the arm's physics, without messaging
   target_link_libraries(test_arm_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
+  add_executable(test_rocks_sim tests/test_rocks_sim.cpp) # rocks from the simulated lidar
+  target_link_libraries(test_rocks_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
   # MuJoCo's headers are not ours to warn about.
   get_target_property(mujoco_includes mujoco::mujoco INTERFACE_INCLUDE_DIRECTORIES)
   target_include_directories(sim3d SYSTEM PRIVATE ${mujoco_includes})
   target_include_directories(test_arm_sim SYSTEM PRIVATE ${mujoco_includes})
+  target_include_directories(test_rocks_sim SYSTEM PRIVATE ${mujoco_includes})
   if(SDL2_FOUND) # the 3D window draws with OpenGL in an SDL window
     target_compile_definitions(sim3d PRIVATE SIM3D_VIEW)
     target_link_libraries(sim3d PRIVATE SDL2::SDL2)
@@ -66,6 +70,7 @@ add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE
 add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE_DIR:sim>)
 if(TARGET sim3d)
   add_test(NAME arm_sim COMMAND test_arm_sim)
+  add_test(NAME rocks_sim COMMAND test_rocks_sim)
   add_test(NAME arm_teleop
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Lets the rover drive the first leg of its route on the hills, at 4 times real time, with
 # the terrain map from the truth or from its lidar. Checks that it reaches the far side of
-# the ridge by going around its end, never tilts 30 degrees, and that all programs (viewer3d
-# too, without a screen, if it was built) exit cleanly.
+# the ridge by going around its end, never tilts 30 degrees, that rock_detector publishes the
+# loose rocks (all 6 from the truth; at least 1 from the lidar: their places are
+# test_rocks_sim's job), and that all programs (viewer3d too, without a screen, if it was
+# built) exit cleanly.
 # Usage: drive3d_route.sh <folder with the programs> truth|sensors
 # SPEED=1 runs in real time (for slow builds such as sanitizers); LOGS=<folder> keeps the logs.
 set -euo pipefail
@@ -20,6 +22,7 @@ speed="${SPEED:-4}"
 "$ihrs" topic pub /sim_speed "$speed" --as f64 --segment /robot_sim_speed --count 1 >/dev/null
 [ "$map" == sensors ] && start elevation_mapper
 start terrain_map --source "$map"
+start rock_detector --source "$map"
 start mux
 start controller --3d
 start arbiter
@@ -52,9 +55,15 @@ fi
 awk -v y="$max_y" 'BEGIN { exit !(y > 2.5) }' || { echo "did not go around the ridge"; exit 1; }
 
 list="$("$ihrs" topic list)"
-for topic in /terrain /path /decision /goal; do
+for topic in /terrain /path /decision /goal /rocks; do
   grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
 done
+# Rocks: time, count, then 16 rocks of 6 4-byte fields and 4 bytes of padding.
+read -r _ rocks _ <<<"$("$ihrs" topic echo /rocks --as f64,i32,i32x97 --count 1 | tail -1)"
+echo "rocks known: $rocks"
+if [ "$map" == truth ]; then [ "$rocks" == 6 ] || { echo "expected 6 rocks"; exit 1; }
+else [ "$rocks" -ge 1 ] || { echo "no rock found"; tail -5 "$logs/rock_detector_--source.log"; exit 1; }
+fi
 kill -INT "${pids[@]}"
 for p in "${pids[@]}"; do wait "$p" || { echo "exit $? from pid $p"; exit 1; }; done
 [ ! -x "$bin/viewer3d" ] || [ -s "$logs/view.bmp" ] || { echo "viewer3d saved no picture"; exit 1; }

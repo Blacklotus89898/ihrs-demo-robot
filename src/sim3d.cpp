@@ -47,7 +47,7 @@ std::unique_ptr<Elevation> true_elevation() {
 class Sim3d : public ihrs::core::Node {
 public:
     explicit Sim3d(ihrs::core::NodeHandle node)
-        : rover_(world_.id(mjOBJ_BODY, "rover")), lidar_(world_.id(mjOBJ_SITE, "lidar")),
+        : rover_(world_.id(mjOBJ_BODY, "rover")),
           accel_(world_.model_->sensor_adr[world_.id(mjOBJ_SENSOR, "accel")]),
           gyro_(world_.model_->sensor_adr[world_.id(mjOBJ_SENSOR, "gyro")]), odom_(node, "/odom"),
           imu_(node, "/imu"), clock_(node, "/clock"), pose_(node, "/pose3d"),
@@ -182,45 +182,19 @@ private:
         imu3d_.publish({time(), {accel[0], accel[1], accel[2]}, {gyro[0], gyro[1], gyro[2]}});
     }
 
-    /// One turn of the lidar: every ray at once, against the ground and the rocks only.
+    /// One turn of the lidar.
     void scan() {
-        const mjtNum* origin = world_.data_->site_xpos + 3 * lidar_;
-        const mjtNum* rotation = world_.data_->site_xmat + 9 * lidar_;
-        for (std::size_t k = 0; k < kLidarPoints; ++k) {
-            double local[3];
-            lidar_ray(static_cast<int>(k) / kLidarBeams, static_cast<int>(k) % kLidarBeams, local);
-            mju_mulMatVec3(&directions_[3 * k], rotation, local);
-        }
-        mj_multiRay(world_.model_, world_.data_, origin, directions_.data(), World3d::kWorldOnly, 1,
-                    -1, geoms_.data(), distances_.data(), nullptr, kLidarPoints, kLidar3dRange);
-        Points& p = *points_;
-        p.time = time();
-        p.x = origin[0];
-        p.y = origin[1];
-        p.z = origin[2];
-        p.yaw = std::atan2(rotation[3], rotation[0]);
-        for (std::size_t k = 0; k < kLidarPoints; ++k) {
-            // A hit is a little off, as on a real lidar; a miss stays a miss.
-            const double hit = distances_[k] >= 0 && distances_[k] <= kLidar3dRange
-                                   ? std::max(0.0, distances_[k] + range_noise_(random_))
-                                   : -1;
-            ray_to_point(origin, &directions_[3 * k], hit, p.px[k], p.py[k], p.pz[k]);
-        }
-        points_out_.publish(p);
+        world_.scan(*points_, random_);
+        points_out_.publish(*points_);
     }
 
     World3d world_;
     int rover_;
-    int lidar_;
     long accel_;
     long gyro_;
     std::unique_ptr<Elevation> elevation_ = true_elevation();
     std::unique_ptr<Points> points_ = std::make_unique<Points>();
-    std::vector<mjtNum> directions_ = std::vector<mjtNum>(3 * kLidarPoints);
-    std::vector<mjtNum> distances_ = std::vector<mjtNum>(kLidarPoints);
-    std::vector<int> geoms_ = std::vector<int>(kLidarPoints);
     std::mt19937 random_{42};
-    std::normal_distribution<double> range_noise_{0.0, 0.01}; // m
     long steps_ = 0;
     double speed_ = 1.0;
     double target_ = 0.0; // simulated time to reach

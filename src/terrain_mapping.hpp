@@ -22,12 +22,17 @@ inline perception::ElevationMap make_elevation_map() {
             ihrs::algo::Vector2(layout.origin_x, layout.origin_y)};
 }
 
-/// Adds one lidar turn; misses (NaN) are skipped.
-inline void add_points(perception::ElevationMap& map, const Points& p) {
+/// Points closer than this to the lidar, horizontally, are on the rover: rocks in its bin or
+/// its gripper. The lowest ring meets flat ground 1.4 m out.
+inline constexpr double kOwnLoadRange = 1.0; // m
+
+/// Adds one lidar turn; misses (NaN) and the rover's own load are skipped.
+inline void add_points(perception::ElevationMap& map, const Points& p,
+                       double min_range = kOwnLoadRange) {
     std::vector<ihrs::algo::Vector3> hits;
     hits.reserve(kLidarPoints);
     for (int k = 0; k < kLidarPoints; ++k) {
-        if (!std::isnan(p.px[k])) {
+        if (!std::isnan(p.px[k]) && std::hypot(p.px[k] - p.x, p.py[k] - p.y) >= min_range) {
             hits.emplace_back(p.px[k], p.py[k], p.pz[k]);
         }
     }

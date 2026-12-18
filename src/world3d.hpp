@@ -4,6 +4,7 @@
 // and driven through messages. sim3d steps it; tests step it without messaging.
 
 #include "arm.hpp"
+#include "lidar3d.hpp"
 #include "messages.hpp"
 #include "rover_model.hpp"
 
@@ -13,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -164,6 +166,46 @@ public:
         return local;
     }
 
+    /// One turn of the lidar: every ray at once, against the ground and the rocks only. A hit is
+    /// a little off (1 cm), as on a real lidar; a miss stays a miss.
+    void scan(Points& p, std::mt19937& random) {
+        const mjtNum* origin = data_->site_xpos + 3 * lidar_;
+        const mjtNum* rotation = data_->site_xmat + 9 * lidar_;
+        for (std::size_t k = 0; k < kLidarPoints; ++k) {
+            double local[3];
+            lidar_ray(static_cast<int>(k) / kLidarBeams, static_cast<int>(k) % kLidarBeams, local);
+            mju_mulMatVec3(&directions_[3 * k], rotation, local);
+        }
+        mj_multiRay(model_, data_, origin, directions_.data(), kWorldOnly, 1, -1, geoms_.data(),
+                    distances_.data(), nullptr, kLidarPoints, kLidar3dRange);
+        p.time = data_->time;
+        p.x = origin[0];
+        p.y = origin[1];
+        p.z = origin[2];
+        p.yaw = std::atan2(rotation[3], rotation[0]);
+        std::normal_distribution<double> noise(0.0, 0.01); // m
+        for (std::size_t k = 0; k < kLidarPoints; ++k) {
+            const double hit = distances_[k] >= 0 && distances_[k] <= kLidar3dRange
+                                   ? std::max(0.0, distances_[k] + noise(random))
+                                   : -1;
+            ray_to_point(origin, &directions_[3 * k], hit, p.px[k], p.py[k], p.pz[k]);
+        }
+    }
+
+    /// Puts the rover, still, at (x, y) facing `yaw`, just above the ground: for tests.
+    void place_rover(double x, double y, double yaw) {
+        mjtNum* q = data_->qpos + model_->jnt_qposadr[model_->body_jntadr[rover_]];
+        q[0] = x;
+        q[1] = y;
+        q[2] = terrain_height(x, y) + kRideHeight + 0.03;
+        q[3] = std::cos(yaw / 2);
+        q[4] = 0;
+        q[5] = 0;
+        q[6] = std::sin(yaw / 2);
+        std::fill(data_->qvel, data_->qvel + model_->nv, 0.0);
+        mj_forward(model_, data_);
+    }
+
     /// Ray casts see geom group 0: the ground and the rocks, not the rover.
     static constexpr mjtByte kWorldOnly[mjNGROUP] = {1, 0, 0, 0, 0, 0};
 
@@ -191,6 +233,7 @@ private:
         pad_[0] = model_->sensor_adr[id(mjOBJ_SENSOR, "pad_l")];
         pad_[1] = model_->sensor_adr[id(mjOBJ_SENSOR, "pad_r")];
         tip_ = id(mjOBJ_SITE, "tip");
+        lidar_ = id(mjOBJ_SITE, "lidar");
         arm_actuator_ = id(mjOBJ_ACTUATOR, "arm_waist");
         for (std::size_t k = 0; k < sample_rocks().size(); ++k) {
             rock_body_.push_back(id(mjOBJ_BODY, ("rock" + std::to_string(k)).c_str()));
@@ -204,6 +247,10 @@ private:
     int finger_[2]{};
     long pad_[2]{};
     int tip_ = 0;
+    int lidar_ = 0;
+    std::vector<mjtNum> directions_ = std::vector<mjtNum>(3 * kLidarPoints);
+    std::vector<mjtNum> distances_ = std::vector<mjtNum>(kLidarPoints);
+    std::vector<int> geoms_ = std::vector<int>(kLidarPoints);
     int arm_actuator_ = 0;
     double arm_target_[7]{};
     std::vector<int> rock_body_;
