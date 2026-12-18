@@ -113,7 +113,7 @@ planners and the map of what the rover has seen come next.
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.9.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.10.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
