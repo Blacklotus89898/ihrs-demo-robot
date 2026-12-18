@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the robot in tmux: logs at the top, all topics, and the keyboard at the bottom.
+# Runs the robot in tmux: logs at the top, the arbiter's decisions, all topics, and the
+# keyboard at the bottom.
 # Ctrl+C in the upper pane stops everything.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,11 +12,13 @@ if [ -n "${TMUX:-}" ]; then
 fi
 
 tmux new-session -d -s robot -x 120 -y 30 -e "PATH=$PATH" \
-  "trap : INT; ./run.sh; $back; tmux kill-session -t robot"
+  "trap : INT; SKIP=arbiter ./run.sh; $back; tmux kill-session -t robot"
+# Which planner the robot follows, and every planner's score.
+tmux split-window -d -h -t robot "build/arbiter"
 # /odom: time, x, y, heading, speed, turn rate    /cmd_vel: speed, turn rate
 # /imu: time, acceleration, turn rate             /goal: x, y, waypoint, laps
 tmux split-window -d -t robot \
-  "ihrs topic top --as /odom=f64x6 --as /cmd_vel=f64x2 --as /cmd_vel_auto=f64x2 --as /teleop=f64x2 --as /imu=f64x3 --as /goal=f64x2,i32x2"
+  "ihrs topic top --as /odom=f64x6 --as /cmd_vel=f64x2 --as /cmd_vel_auto=f64x2 --as /teleop=f64x2 --as /imu=f64x3 --as /goal=f64x2,i32x2 --as /decision=f64,i32x6,f32x20"
 # The keyboard: press t in this pane to drive, t again to give control back.
 tmux split-window -t robot -l 4 "build/teleop"
 
