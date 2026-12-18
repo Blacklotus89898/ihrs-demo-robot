@@ -165,16 +165,8 @@ private:
 
     void publish_state() {
         const mjData* d = world_.data_;
-        const mjtNum* q = d->qpos; // free joint: x y z, then quaternion w x y z
-        Pose3d p{time(), q[0], q[1], q[2], 0, 0, 0};
-        euler_of(q + 3, p.roll, p.pitch, p.yaw);
-        pose_.publish(p);
-
-        const mjtNum* v = d->qvel; // free joint: world linear velocity, then body angular one
-        mjtNum world_rate[3];
-        mju_mulMatVec3(world_rate, d->xmat + 9 * rover_, v + 3);
-        const double speed = v[0] * std::cos(p.yaw) + v[1] * std::sin(p.yaw);
-        odom_.publish({time(), p.x, p.y, p.yaw, speed, world_rate[2]});
+        pose_.publish(world_.pose3d());
+        odom_.publish(world_.odom());
 
         const mjtNum* accel = d->sensordata + accel_;
         const mjtNum* gyro = d->sensordata + gyro_;

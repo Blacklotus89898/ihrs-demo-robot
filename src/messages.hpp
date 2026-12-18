@@ -2,6 +2,8 @@
 
 // What the programs send each other. Units: metres, radians, seconds.
 
+#include <cstdint>
+
 struct Imu {
     double time{0};
     double accel_x{0};
@@ -35,7 +37,24 @@ struct Goal {
     int lap{0};      // laps completed
 };
 
-#include <cstdint>
+/// A side trip off the route, asked of the planner (the collector drives to a rock with it).
+struct Detour {
+    double x{0}, y{0};
+    std::int32_t id{0};     // a new id is a new trip
+    std::int32_t active{0}; // 0: back to the route
+};
+
+/// How close to its goal the rover stops and holds, in m. The route moves on at 0.4 m, so
+/// only a detour's goal is ever held.
+inline constexpr double kHoldDistance = 0.15;
+
+/// Detour goals count from here, so that they never match a route waypoint.
+inline constexpr int kDetourWaypoint = 1000;
+
+/// The goal the planner publishes for a detour.
+inline Goal detour_goal(const Detour& d, int lap) {
+    return {d.x, d.y, kDetourWaypoint + d.id, lap};
+}
 
 inline constexpr int kBeams = 360;          // one per degree, counter-clockwise from ahead
 inline constexpr double kLidarRange = 4.0;  // m; a beam this long hit nothing
@@ -184,4 +203,15 @@ struct Rocks {
     double time{0};
     std::int32_t count{0};
     RockInfo rock[kMaxRocks]{};
+};
+
+/// What the collector is doing, for the viewer and tests. state: a collector Step.
+struct CollectorState {
+    double time{0};
+    std::int32_t state{0};
+    std::int32_t target{-1}; // the rock's id, or -1
+    std::int32_t tries{0};   // of the current pickup, from 1
+    std::int32_t collected{0};
+    std::int32_t failed{0}; // pickups given up
+    std::int32_t pad{0};
 };

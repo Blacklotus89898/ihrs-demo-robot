@@ -1,0 +1,98 @@
+// Collects rocks into the bin on the rover's deck: on /collect (a rock's id, or -1 for the
+// nearest), or by itself with --auto (the nearest rock near the route ahead). Drives there with
+// a /detour the planner follows, to a free place beside the rock by /terrain, then works the
+// arm through /arm_auto (the mux passes it on in arm auto mode). Publishes /collector (what it
+// is doing) and prints each step.
+// Usage: collector [--auto]
+#include "collector.hpp"
+#include "link.hpp"
+#include "planning.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <optional>
+
+class CollectorNode : public ihrs::core::Node {
+public:
+    CollectorNode(ihrs::core::NodeHandle node, bool automatic)
+        : arm_(node, "/arm_auto"), detour_(node, "/detour"), state_(node, "/collector"),
+          pose_(node, "/pose3d", [this](const Pose3d& p) { in_->pose = p; }),
+          odom_(node, "/odom",
+                [this](const Odom& o) {
+                    in_->odom = o;
+                    in_->time = o.time;
+                }),
+          arm_state_(node, "/arm_state", [this](const ArmState& a) { in_->arm = a; }),
+          rocks_(node, "/rocks", [this](const Rocks& r) { in_->rocks = r; }),
+          goal_(node, "/goal",
+                [this](const Goal& g) {
+                    if (g.waypoint < kDetourWaypoint) {
+                        in_->route_goal = g; // the route's, not our own detour's
+                    }
+                },
+                ihrs::ipc::Start::Latest),
+          // Latest: `ihrs topic pub --count 1` may be gone before this reads the segment.
+          terrain_in_(node, "/terrain",
+                      [this](const TerrainMap& m) {
+                          terrain_ = terrain_of(m);
+                          in_->area = std::array<double, 4>{
+                              m.origin_x, m.origin_y, m.origin_x + m.width * m.resolution,
+                              m.origin_y + m.height * m.resolution};
+                      },
+                      ihrs::ipc::Start::Latest),
+          collect_(node, "/collect", [this](const double& id) { in_->request = id; },
+                   ihrs::ipc::Start::Latest) {
+        in_->automatic = automatic;
+        // Where no path ends, by the planners' map; anywhere until the first map.
+        in_->blocked = [this](double x, double y) {
+            return terrain_ && terrain_->cell_blocked(terrain_->col(x), terrain_->row(y));
+        };
+    }
+
+    void on_update(double) override {
+        const CollectorOutput out = collector_.step(*in_);
+        in_->request.reset();
+        if (!out.say.empty()) {
+            std::printf("%s\n", out.say.c_str());
+            std::fflush(stdout);
+        }
+        if (out.arm) {
+            arm_.publish(*out.arm);
+        }
+        if (out.detour) {
+            last_detour_ = *out.detour;
+        }
+        detour_.publish(last_detour_); // each time: a planner started later gets it too
+        state_.publish(collector_.state(in_->time));
+    }
+
+private:
+    Collector collector_;
+    Detour last_detour_{};
+    std::optional<Terrain> terrain_;
+    std::unique_ptr<CollectorInput> in_ = std::make_unique<CollectorInput>(); // /rocks: 2 kB
+    Output<ArmCommand> arm_;
+    Output<Detour> detour_;
+    Output<CollectorState> state_;
+    Input<Pose3d> pose_;
+    Input<Odom> odom_;
+    Input<ArmState> arm_state_;
+    Input<Rocks> rocks_;
+    Input<Goal> goal_;
+    Input<TerrainMap> terrain_in_;
+    Input<double> collect_;
+};
+
+int main(int argc, char** argv) {
+    const bool automatic = argc == 2 && std::strcmp(argv[1], "--auto") == 0;
+    if (argc > 2 || (argc == 2 && !automatic)) {
+        std::fprintf(stderr, "usage: collector [--auto]\n");
+        return 2;
+    }
+    ihrs::core::Context ctx;
+    ihrs::core::Executor exec(ctx);
+    // On the heap, and destroyed before ctx.
+    auto collector = std::make_unique<CollectorNode>(ctx.create_node("collector"), automatic);
+    run(exec, *collector, 50);
+}

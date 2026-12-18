@@ -20,6 +20,13 @@
 #include <utility>
 #include <vector>
 
+/// Roll, pitch, yaw of a MuJoCo quaternion (w, x, y, z).
+inline void euler_of(const mjtNum* q, double& roll, double& pitch, double& yaw) {
+    roll = std::atan2(2 * (q[0] * q[1] + q[2] * q[3]), 1 - 2 * (q[1] * q[1] + q[2] * q[2]));
+    pitch = std::asin(std::clamp(2 * (q[0] * q[2] - q[3] * q[1]), -1.0, 1.0));
+    yaw = std::atan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] * q[2] + q[3] * q[3]));
+}
+
 /// The model, the data and the ids sim3d needs from them.
 class World3d {
 public:
@@ -166,6 +173,24 @@ public:
         return local;
     }
 
+    /// The rover's pose: its body's centre and roll, pitch, yaw.
+    [[nodiscard]] Pose3d pose3d() const {
+        const mjtNum* q = data_->qpos; // the rover's free joint: x y z, then w x y z
+        Pose3d p{data_->time, q[0], q[1], q[2], 0, 0, 0};
+        euler_of(q + 3, p.roll, p.pitch, p.yaw);
+        return p;
+    }
+
+    /// What /odom says: x, y, heading, speed ahead and turn rate.
+    [[nodiscard]] Odom odom() const {
+        const Pose3d p = pose3d();
+        const mjtNum* v = data_->qvel; // world linear velocity, then body angular velocity
+        mjtNum world_rate[3];
+        mju_mulMatVec3(world_rate, data_->xmat + 9 * rover_, v + 3);
+        const double speed = v[0] * std::cos(p.yaw) + v[1] * std::sin(p.yaw);
+        return {data_->time, p.x, p.y, p.yaw, speed, world_rate[2]};
+    }
+
     /// One turn of the lidar: every ray at once, against the ground and the rocks only. A hit is
     /// a little off (1 cm), as on a real lidar; a miss stays a miss.
     void scan(Points& p, std::mt19937& random) {
@@ -255,10 +280,3 @@ private:
     double arm_target_[7]{};
     std::vector<int> rock_body_;
 };
-
-/// Roll, pitch, yaw of a MuJoCo quaternion (w, x, y, z).
-inline void euler_of(const mjtNum* q, double& roll, double& pitch, double& yaw) {
-    roll = std::atan2(2 * (q[0] * q[1] + q[2] * q[3]), 1 - 2 * (q[1] * q[1] + q[2] * q[2]));
-    pitch = std::asin(std::clamp(2 * (q[0] * q[2] - q[3] * q[1]), -1.0, 1.0));
-    yaw = std::atan2(2 * (q[0] * q[3] + q[1] * q[2]), 1 - 2 * (q[2] * q[2] + q[3] * q[3]));
-}
