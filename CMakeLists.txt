@@ -12,7 +12,7 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get_inhouseros.sh
 find_package(InHouseROS 0.5 REQUIRED)
 
-foreach(program sim controller planner)
+foreach(program sim controller planner mux teleop)
   add_executable(${program} src/${program}.cpp)
   target_link_libraries(${program} PRIVATE ihrs::bridge)
 endforeach()
@@ -29,3 +29,4 @@ enable_testing()
 add_executable(test_robot tests/test_robot.cpp)
 add_test(NAME robot COMMAND test_robot)
 add_test(NAME drive COMMAND ${PROJECT_SOURCE_DIR}/tests/drive.sh $<TARGET_FILE_DIR:sim>)
+add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE_DIR:sim>)

@@ -21,18 +21,24 @@ echo "stopped after $took ms"
 sleep 0.5
 "$bin/controller" & controller=$!
 sleep 0.5
+"$bin/mux" & mux=$!
+sleep 0.5
 "$bin/sim" & sim=$!
 sleep 2
 
 list="$("$ihrs" topic list)"
 echo "$list"
-for topic in /odom /imu /cmd_vel /goal; do
+for topic in /odom /imu /cmd_vel /cmd_vel_auto /goal; do
   grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
 done
 
 echo "== killing the controller"
 kill -9 "$controller"; sleep 1
 "$bin/controller" &
+sleep 2
+echo "== killing the mux"
+kill -9 "$mux"; sleep 1
+"$bin/mux" &
 sleep 2
 echo "== killing the simulator"
 kill -9 "$sim"; sleep 1

@@ -1,4 +1,4 @@
-// Steers the robot towards the current goal, 50 times per second.
+// Steers the robot towards the current goal, 50 times per second (through mux).
 #include "link.hpp"
 #include "robot.hpp"
 
@@ -7,7 +7,7 @@
 class Controller : public ihrs::core::Node {
 public:
     explicit Controller(ihrs::core::NodeHandle node)
-        : cmd_(node, "/cmd_vel"),
+        : cmd_(node, "/cmd_vel_auto"),
           odom_(node, "/odom", [this](const Odom& o) { where_ = o; }),
           goal_(node, "/goal", [this](const Goal& g) { target_ = g; }, ihrs::ipc::Start::Latest) {}
 

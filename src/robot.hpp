@@ -69,3 +69,21 @@ private:
     std::size_t next_ = 0;
     int laps_ = 0;
 };
+
+/// Which speed command the robot follows: the person at the keyboard while they keep
+/// sending, otherwise the controller while it keeps sending.
+enum class Source { None, Auto, Teleop };
+
+inline constexpr double kTeleopTimeout = 0.5; // s of silence before the controller is back
+inline constexpr double kAutoTimeout = 0.3;   // s of silence before the robot stops
+
+/// `*_age` is the time since the last command of each source; negative if none came yet.
+inline Source pick_source(double auto_age, double teleop_age) {
+    if (teleop_age >= 0 && teleop_age < kTeleopTimeout) {
+        return Source::Teleop;
+    }
+    if (auto_age >= 0 && auto_age < kAutoTimeout) {
+        return Source::Auto;
+    }
+    return Source::None;
+}
