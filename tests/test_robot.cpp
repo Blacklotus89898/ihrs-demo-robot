@@ -4,8 +4,11 @@
 #include "../src/world.hpp"
 #include "../src/lidar3d.hpp"
 #include "../src/terrain.hpp"
+#include "../src/terrain_mapping.hpp"
 
 #include <algorithm>
+#include <limits>
+#include <memory>
 #include <cmath>
 #include <vector>
 #include <cstdio>
@@ -212,4 +215,43 @@ int main() {
     ray_to_point(origin, dir, 2, px, py, pz);
     CHECK(px == 1.0F && py == 2.0F && pz == 1.0F);
     std::printf("lidar ok\n");
+
+    // What can be driven, from the true heights: the ridge is blocked, the start is not.
+    auto truth = std::make_unique<Elevation>();
+    for (int j = 0; j < truth->height; ++j) {
+        for (int i = 0; i < truth->width; ++i) {
+            truth->h[j * truth->width + i] = static_cast<float>(
+                world_height(-8 + 0.1 * (i + 0.5), -8 + 0.1 * (j + 0.5)));
+        }
+    }
+    truth->h[5 * truth->width + 5] = std::numeric_limits<float>::quiet_NaN();
+    const auto drivable = std::make_unique<TerrainMap>(to_terrain(*truth));
+    const auto cell = [&](double x, double y) {
+        const int i = static_cast<int>(std::floor((x + 8) / 0.1));
+        const int j = static_cast<int>(std::floor((y + 8) / 0.1));
+        return drivable->cost[j * drivable->width + i];
+    };
+    CHECK(cell(3.0, 0.0) == kCellBlocked);
+    CHECK(cell(0.0, 0.0) < 50);
+    CHECK(drivable->cost[5 * drivable->width + 5] == kUnknown);
+
+    // Lidar points into heights: a miss (NaN) changes nothing.
+    ihrs::algo::perception::ElevationMap seen = make_elevation_map();
+    auto points = std::make_unique<Points>();
+    for (int k = 0; k < kLidarPoints; ++k) {
+        points->px[k] = points->py[k] = points->pz[k] = std::numeric_limits<float>::quiet_NaN();
+    }
+    points->z = 1;
+    points->px[7] = 1.05F;
+    points->py[7] = 1.05F;
+    points->pz[7] = 0.4F;
+    add_points(seen, *points);
+    const auto heights = std::make_unique<Elevation>(to_elevation(seen, 0));
+    int known = 0;
+    for (const float h : heights->h) {
+        known += std::isnan(h) ? 0 : 1;
+    }
+    CHECK(known == 1);
+    CHECK(std::abs(heights->h[90 * heights->width + 90] - 0.4F) < 1e-6F);
+    std::printf("terrain map ok\n");
 }

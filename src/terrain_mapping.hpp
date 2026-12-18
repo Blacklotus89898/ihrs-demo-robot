@@ -1,0 +1,80 @@
+#pragma once
+
+// Turns lidar points into heights, and heights into what the rover can drive, without any
+// messaging.
+
+#include "messages.hpp"
+
+#include <ihrs/algo/perception/elevation_map.hpp>
+#include <ihrs/algo/perception/traversability.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+namespace perception = ihrs::algo::perception;
+
+/// The grid both height maps use: 16 m x 16 m at 0.1 m, centred on the origin.
+inline perception::ElevationMap make_elevation_map() {
+    const Elevation layout{};
+    return {layout.width, layout.height, layout.resolution,
+            ihrs::algo::Vector2(layout.origin_x, layout.origin_y)};
+}
+
+/// Adds one lidar turn; misses (NaN) are skipped.
+inline void add_points(perception::ElevationMap& map, const Points& p) {
+    std::vector<ihrs::algo::Vector3> hits;
+    hits.reserve(kLidarPoints);
+    for (int k = 0; k < kLidarPoints; ++k) {
+        if (!std::isnan(p.px[k])) {
+            hits.emplace_back(p.px[k], p.py[k], p.pz[k]);
+        }
+    }
+    map.addPoints(ihrs::algo::Vector3(p.x, p.y, p.z), hits);
+}
+
+inline Elevation to_elevation(const perception::ElevationMap& map, double time) {
+    Elevation e{};
+    e.time = time;
+    const std::vector<double>& h = map.getHeights();
+    for (std::size_t k = 0; k < std::min(h.size(), std::size(e.h)); ++k) {
+        e.h[k] = static_cast<float>(h[k]);
+    }
+    return e;
+}
+
+/// Slope, step and cost of every cell of a height map, with the default limits: 25 degrees,
+/// 0.15 m steps.
+inline TerrainMap to_terrain(const Elevation& e) {
+    const int width = std::clamp(e.width, 0, kElevationCells);
+    const int height = std::clamp(e.height, 0, kElevationCells);
+    perception::ElevationMap map(std::max(width, 1), std::max(height, 1), e.resolution,
+                                 ihrs::algo::Vector2(e.origin_x, e.origin_y));
+    std::vector<double> heights(static_cast<std::size_t>(map.getWidth() * map.getHeight()),
+                                std::numeric_limits<double>::quiet_NaN());
+    for (int j = 0; j < height; ++j) {
+        for (int i = 0; i < width; ++i) {
+            heights[static_cast<std::size_t>(j * width + i)] = e.h[j * e.width + i];
+        }
+    }
+    map.setHeights(heights);
+    const perception::TraversabilityMap t = perception::traversability(map);
+
+    TerrainMap m{};
+    m.time = e.time;
+    m.origin_x = e.origin_x;
+    m.origin_y = e.origin_y;
+    m.resolution = e.resolution;
+    m.width = width;
+    m.height = height;
+    for (int k = 0; k < width * height; ++k) {
+        const auto c = static_cast<std::size_t>(k);
+        m.h[k] = static_cast<float>(heights[c]);
+        m.slope[k] = static_cast<float>(t.slope[c]);
+        m.cost[k] = std::isnan(t.cost[c]) ? kUnknown
+                    : t.blocked[c] != 0   ? kCellBlocked
+                                          : static_cast<std::uint8_t>(std::lround(100 * t.cost[c]));
+    }
+    return m;
+}

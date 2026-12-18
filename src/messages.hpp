@@ -133,3 +133,16 @@ struct Elevation {
     std::int32_t width{kElevationCells}, height{kElevationCells};
     float h[kElevationCells * kElevationCells]{};
 };
+
+inline constexpr std::uint8_t kCellBlocked = 254; // too steep or too high a step
+
+/// What the rover can drive: per cell the height, the slope and a cost from 0 (flat) to 100,
+/// or kCellBlocked, or kUnknown (never seen). Same grid as Elevation.
+struct TerrainMap {
+    double time{0};
+    double origin_x{-8}, origin_y{-8}, resolution{0.1};
+    std::int32_t width{kElevationCells}, height{kElevationCells};
+    float h[kElevationCells * kElevationCells]{};           // m; NaN: unknown
+    float slope[kElevationCells * kElevationCells]{};       // rad; NaN: unknown
+    std::uint8_t cost[kElevationCells * kElevationCells]{};
+};
