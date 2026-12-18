@@ -27,6 +27,68 @@
         }                                                                                          \
     } while (false)
 
+/// The true height map, with loose rocks drawn in: the cells within size/2 + 5 cm of a rock
+/// raised to its ground + 0.6 size.
+static std::unique_ptr<Elevation> map_with(const std::vector<SampleRock>& placed) {
+    auto e = std::make_unique<Elevation>();
+    for (int j = 0; j < e->height; ++j) {
+        for (int i = 0; i < e->width; ++i) {
+            const double x = e->origin_x + (i + 0.5) * e->resolution;
+            const double y = e->origin_y + (j + 0.5) * e->resolution;
+            double h = world_height(x, y);
+            for (const SampleRock& r : placed) {
+                if (std::hypot(x - r.x, y - r.y) < r.size / 2 + 0.05) {
+                    h = terrain_height(r.x, r.y) + 0.6 * r.size;
+                }
+            }
+            e->h[j * e->width + i] = static_cast<float>(h);
+        }
+    }
+    return e;
+}
+
+/// A lidar turn from 2 m west of `at`, 0.4 m up: the ground on a 5 cm grid within 0.42 m of
+/// `at`, and on each rock in `placed` (near `at`) a flat top at 0.6 size, on a 1.5 cm grid.
+static void scan_near(Points& p, const SampleRock& at, const std::vector<SampleRock>& placed) {
+    std::fill(std::begin(p.px), std::end(p.px), std::nanf(""));
+    p.x = at.x - 2;
+    p.y = at.y;
+    p.z = terrain_height(p.x, p.y) + 0.4;
+    int n = 0;
+    const auto add = [&](double x, double y, double z) {
+        CHECK(n < kLidarPoints);
+        p.px[n] = static_cast<float>(x);
+        p.py[n] = static_cast<float>(y);
+        p.pz[n] = static_cast<float>(z);
+        ++n;
+    };
+    for (double dy = -0.42; dy <= 0.42; dy += 0.05) {
+        for (double dx = -0.42; dx <= 0.42; dx += 0.05) {
+            const double x = at.x + dx;
+            const double y = at.y + dy;
+            bool under = false;
+            for (const SampleRock& r : placed) {
+                under = under || std::hypot(x - r.x, y - r.y) < r.size / 2 + 0.01;
+            }
+            if (!under) {
+                add(x, y, terrain_height(x, y));
+            }
+        }
+    }
+    for (const SampleRock& r : placed) {
+        if (std::hypot(r.x - at.x, r.y - at.y) > 0.3) {
+            continue;
+        }
+        for (double dy = -r.size / 2; dy <= r.size / 2; dy += 0.015) {
+            for (double dx = -r.size / 2; dx <= r.size / 2; dx += 0.015) {
+                if (std::hypot(dx, dy) < r.size / 2) {
+                    add(r.x + dx, r.y + dy, terrain_height(r.x, r.y) + 0.6 * r.size);
+                }
+            }
+        }
+    }
+}
+
 static Odom run(Odom s, Twist cmd, double seconds) {
     for (int i = 0; i < seconds * 200; ++i) {
         s = step(s, cmd, 0.005);
@@ -491,50 +553,38 @@ int main() {
         CHECK(r.count == 2 && r.rock[0].id == 0 && r.rock[1].id == 2 && r.time == 3);
     }
 
-    // Rocks from bumps. The real hills, ridge and boulders are no rocks.
-    const auto true_map = [](const std::vector<SampleRock>& placed) {
-        auto e = std::make_unique<Elevation>();
-        for (int j = 0; j < e->height; ++j) {
-            for (int i = 0; i < e->width; ++i) {
-                const double x = e->origin_x + (i + 0.5) * e->resolution;
-                const double y = e->origin_y + (j + 0.5) * e->resolution;
-                double h = world_height(x, y);
-                for (const SampleRock& r : placed) {
-                    if (std::hypot(x - r.x, y - r.y) < r.size / 2 + 0.05) {
-                        h = terrain_height(r.x, r.y) + 0.6 * r.size;
-                    }
-                }
-                e->h[j * e->width + i] = static_cast<float>(h);
-            }
-        }
-        return e;
-    };
+    // Rocks from the lidar. The real hills, ridge and boulders hold no candidates.
     {
-        RockTracker no_rocks;
-        no_rocks.on_elevation(*true_map({}));
-        CHECK(no_rocks.rocks(0).count == 0);
+        RockTracker none_found;
+        none_found.on_elevation(*map_with({}));
+        auto bare = std::make_unique<Points>();
+        scan_near(*bare, sample_rocks()[0], {});
+        none_found.on_points(*bare);
+        CHECK(none_found.rocks(0).count == 0);
     }
     {
         const auto six = sample_rocks();
-        // The id of the rock within 0.1 m of (x, y), or -1.
+        // The id of the rock within 3 cm of (x, y), or -1.
         const auto id_near = [](const Rocks& r, double x, double y) {
             for (int k = 0; k < r.count; ++k) {
-                if (std::hypot(r.rock[k].x - x, r.rock[k].y - y) < 0.1) {
+                if (std::hypot(r.rock[k].x - x, r.rock[k].y - y) < 0.03) {
                     return r.rock[k].id;
                 }
             }
             return -1;
         };
-        const auto place_of = [](const Rocks& r, int id) {
-            for (int k = 0; k < r.count; ++k) {
-                if (r.rock[k].id == id) {
-                    return std::array<double, 2>{r.rock[k].x, r.rock[k].y};
-                }
-            }
-            return std::array<double, 2>{1e9, 1e9};
-        };
         RockTracker tracker;
-        tracker.on_elevation(*true_map(six));
+        auto scan = std::make_unique<Points>();
+        const auto look_at_all = [&](const std::vector<SampleRock>& placed) {
+            tracker.on_elevation(*map_with(placed));
+            for (const SampleRock& r : placed) {
+                scan_near(*scan, r, placed);
+                tracker.on_points(*scan);
+            }
+        };
+        tracker.on_elevation(*map_with(six));
+        CHECK(tracker.rocks(0).count == 0); // bumps are candidates, not rocks yet
+        look_at_all(six);
         Rocks r = tracker.rocks(1);
         CHECK(r.count == 6);
         int ids[6];
@@ -542,64 +592,55 @@ int main() {
             const SampleRock& want = six[static_cast<std::size_t>(k)];
             ids[k] = id_near(r, want.x, want.y);
             CHECK(ids[k] >= 0);
+            for (int other = 0; other < k; ++other) {
+                CHECK(ids[other] != ids[k]);
+            }
         }
-        tracker.on_elevation(*true_map(six)); // seen again: the same rocks
-        CHECK(tracker.rocks(2).count == 6);
-        CHECK(id_near(tracker.rocks(2), six[4].x, six[4].y) == ids[4]);
+        look_at_all(six); // seen again: the same rocks
+        r = tracker.rocks(2);
+        CHECK(r.count == 6 && id_near(r, six[4].x, six[4].y) == ids[4]);
+
         auto moved = six;
-        moved[0].x += 0.1;  // nudged: the same rock
-        moved[1].x += 0.5;  // somewhere else: a new one (the old place keeps its bump)
-        tracker.on_elevation(*true_map(moved));
+        moved[0].x += 0.1; // nudged: the same rock
+        look_at_all(moved);
         r = tracker.rocks(3);
-        CHECK(r.count == 7 && r.rock[6].id == 6 && id_near(r, moved[1].x, moved[1].y) == 6);
-        CHECK(id_near(r, six[0].x, six[0].y) == ids[0]); // nudged, same id
+        CHECK(r.count == 6 && id_near(r, moved[0].x, moved[0].y) == ids[0]);
 
-        // Lidar points on all sides of rock 2 put it at its centre.
-        const SampleRock& two = six[2];
-        const double ground = terrain_height(two.x, two.y);
-        auto scan = std::make_unique<Points>();
-        std::fill(std::begin(scan->px), std::end(scan->px), std::nanf(""));
-        scan->x = two.x - 3;
-        scan->y = two.y;
-        scan->z = ground + 0.4;
-        for (int k = 0; k < 36; ++k) {
-            const double angle = k * std::numbers::pi / 18;
-            scan->px[k] = static_cast<float>(two.x + two.size / 2 * std::cos(angle));
-            scan->py[k] = static_cast<float>(two.y + two.size / 2 * std::sin(angle));
-            scan->pz[k] = static_cast<float>(ground + 0.03);
-        }
+        // Rock 2 taken: 2 turns of ground where it was keep it, the third forgets it.
+        auto taken = moved;
+        taken.erase(taken.begin() + 2);
+        scan_near(*scan, six[2], taken);
         tracker.on_points(*scan);
-        r = tracker.rocks(4);
-        const auto placed = place_of(r, ids[2]);
-        CHECK(std::hypot(placed[0] - two.x, placed[1] - two.y) < 0.03);
+        tracker.on_points(*scan);
+        CHECK(tracker.rocks(4).count == 6);
+        tracker.on_points(*scan);
+        r = tracker.rocks(5);
+        CHECK(r.count == 5 && id_near(r, six[2].x, six[2].y) < 0);
+        tracker.on_elevation(*map_with(moved)); // its mark stays in the map: still gone
+        scan_near(*scan, six[2], taken);
+        tracker.on_points(*scan);
+        CHECK(tracker.rocks(6).count == 5);
 
-        // Bare ground where rock 2 was, 3 turns in a row: it is gone, and stays gone.
-        std::fill(std::begin(scan->px), std::end(scan->px), std::nanf(""));
-        scan->px[0] = static_cast<float>(two.x);
-        scan->py[0] = static_cast<float>(two.y);
-        scan->pz[0] = static_cast<float>(ground);
+        // Rock 3: two turns without it, then it again: kept.
+        auto hidden = taken;
+        hidden.erase(hidden.begin() + 2); // six[3]
+        scan_near(*scan, six[3], hidden);
         tracker.on_points(*scan);
         tracker.on_points(*scan);
-        CHECK(tracker.rocks(5).count == 7); // two turns: not yet
+        scan_near(*scan, six[3], taken);
         tracker.on_points(*scan);
-        r = tracker.rocks(6);
-        CHECK(r.count == 6 && place_of(r, ids[2])[0] == 1e9);
-        tracker.on_elevation(*true_map(moved)); // its bump is still in the map
-        CHECK(tracker.rocks(7).count == 6);
+        scan_near(*scan, six[3], hidden);
+        tracker.on_points(*scan);
+        r = tracker.rocks(7);
+        CHECK(r.count == 5 && id_near(r, six[3].x, six[3].y) == ids[3]);
 
-        // Two bare turns, then the rock again: kept.
-        const SampleRock& t = six[3];
-        std::fill(std::begin(scan->px), std::end(scan->px), std::nanf(""));
-        scan->px[0] = static_cast<float>(t.x);
-        scan->py[0] = static_cast<float>(t.y);
-        scan->pz[0] = static_cast<float>(terrain_height(t.x, t.y));
+        // Rock 1 moved 0.5 m: a new rock, the next id.
+        moved = taken;
+        moved[1].x += 0.5;
+        tracker.on_elevation(*map_with(moved));
+        scan_near(*scan, moved[1], moved);
         tracker.on_points(*scan);
-        tracker.on_points(*scan);
-        scan->pz[0] = static_cast<float>(terrain_height(t.x, t.y) + 0.05);
-        tracker.on_points(*scan);
-        scan->pz[0] = static_cast<float>(terrain_height(t.x, t.y));
-        tracker.on_points(*scan);
-        CHECK(tracker.rocks(8).count == 6);
+        CHECK(id_near(tracker.rocks(8), moved[1].x, moved[1].y) == 6);
     }
     {
         // More rocks than a message holds: the first kMaxRocks by id.
@@ -608,7 +649,12 @@ int main() {
             many.push_back({-6.0 + 0.6 * (k % 10), k < 10 ? -6.0 : -5.0, 0.08, 0.3, 1});
         }
         RockTracker tracker;
-        tracker.on_elevation(*true_map(many));
+        tracker.on_elevation(*map_with(many));
+        auto scan = std::make_unique<Points>();
+        for (const SampleRock& r : many) {
+            scan_near(*scan, r, many);
+            tracker.on_points(*scan);
+        }
         const Rocks r = tracker.rocks(0);
         CHECK(r.count == kMaxRocks && r.rock[kMaxRocks - 1].id == kMaxRocks - 1);
     }
