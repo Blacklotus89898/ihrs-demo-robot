@@ -124,8 +124,8 @@ lidar turn sim3d publishes); `void World3d::place_rover(double x, double y, doub
 
 **Files:** Create `src/rock_detector.cpp`; modify `CMakeLists.txt` (program list, links
 `ihrs::algo`), `run3d.sh` (starts `rock_detector --source $MAP`), `tests/drive3d_route.sh`
-(`/rocks` alive; after the run, at least the rocks within 3 m of the trail… simplified to:
-`/rocks` count ≥ 1 in sensors mode, == 6 in truth mode), `README.md`.
+(`/rocks` alive; at the end its count is 6 in truth mode and at least 1 in sensors mode: the
+exact places are Task 3's job), `README.md`.
 
 - truth: `Input<Rocks>` `/rocks_true` → `rocks_from_truth` → `/rocks`.
 - sensors: `Input<Elevation>` `/elevation`, `Input<Points>` `/points` → RockTracker; publish
