@@ -455,4 +455,26 @@ int main() {
         CHECK(world_height(r.x, r.y) == terrain_height(r.x, r.y)); // not in the true map
     }
     std::printf("sample rocks ok\n");
+
+    // The height map leaves out what the rover carries: points close to the lidar.
+    {
+        auto own = make_elevation_map();
+        auto scan = std::make_unique<Points>();
+        scan->x = 0;
+        scan->y = 0;
+        scan->z = 0.4;
+        std::fill(std::begin(scan->px), std::end(scan->px), std::nanf(""));
+        scan->px[0] = 0.5f; // a rock in the gripper
+        scan->py[0] = 0;
+        scan->pz[0] = 0.3f;
+        scan->px[1] = 2.0f; // the ground
+        scan->py[1] = 0;
+        scan->pz[1] = 0.0f;
+        add_points(own, *scan);
+        int i = 0;
+        int j = 0;
+        CHECK(own.cellOf(0.5, 0.0, i, j) && !own.isKnown(i, j));
+        CHECK(own.cellOf(2.0, 0.0, i, j) && own.isKnown(i, j) && std::abs(own.height(i, j)) < 1e-6);
+        std::printf("own load ok\n");
+    }
 }
