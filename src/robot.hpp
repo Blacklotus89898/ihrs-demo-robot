@@ -45,7 +45,9 @@ inline Twist drive_to(const Goal& goal, const Odom& s) {
 /// A closed loop of waypoints.
 class Route {
 public:
-    explicit Route(std::vector<std::pair<double, double>> points) : points_(std::move(points)) {}
+    /// arrived: how close counts as there, in m.
+    explicit Route(std::vector<std::pair<double, double>> points, double arrived = 0.15)
+        : points_(std::move(points)), arrived_(arrived) {}
 
     [[nodiscard]] Goal goal() const {
         const auto [x, y] = points_[next_];
@@ -55,7 +57,7 @@ public:
     /// Moves on to the next waypoint if the robot is at the current one.
     bool advance(const Odom& s) {
         const Goal g = goal();
-        if (std::hypot(g.x - s.x, g.y - s.y) > kArrived) {
+        if (std::hypot(g.x - s.x, g.y - s.y) > arrived_) {
             return false;
         }
         next_ = (next_ + 1) % points_.size();
@@ -64,8 +66,8 @@ public:
     }
 
 private:
-    static constexpr double kArrived = 0.15;
     std::vector<std::pair<double, double>> points_;
+    double arrived_;
     std::size_t next_ = 0;
     int laps_ = 0;
 };

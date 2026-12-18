@@ -314,4 +314,18 @@ int main() {
     flat.clearance = 0.5F;
     CHECK(std::abs(cost_of(flat) - 2.15) < 1e-6);
     std::printf("planning on hills ok\n");
+
+    // On slopes the rover slows down, and it stops before it can tip over.
+    const double deg = std::numbers::pi / 180;
+    CHECK(slow_down(0, 0) == 1.0);
+    CHECK(slow_down(5 * deg, -8 * deg) == 1.0);
+    CHECK(slow_down(0, 20 * deg) > 0.3 && slow_down(0, 20 * deg) < 1.0);
+    CHECK(std::abs(slow_down(-25 * deg, 0) - 0.3) < 1e-9);
+    CHECK(slow_down(31 * deg, 0) == 0.0 && slow_down(0, -30 * deg) == 0.0);
+
+    // A rover-sized arrival distance.
+    Route loose({{1, 0}, {2, 0}}, 0.4);
+    CHECK(!loose.advance(Odom{0, 0.5, 0, 0, 0, 0}));
+    CHECK(loose.advance(Odom{0, 0.7, 0, 0, 0, 0}) && loose.goal().waypoint == 1);
+    std::printf("slopes ok\n");
 }

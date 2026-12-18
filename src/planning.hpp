@@ -300,9 +300,8 @@ inline int choose(const Path* const (&paths)[kPlanners], int current) {
     return best;
 }
 
-/// Steers along the path: towards the point kLookahead further along than the closest one.
-inline Twist follow(const Path& p, const Odom& s) {
-    constexpr double kLookahead = 0.35;
+/// Steers along the path: towards the point `lookahead` further along than the closest one.
+inline Twist follow(const Path& p, const Odom& s, double lookahead = 0.35) {
     const Vector2 here(s.x, s.y);
     const auto at = [&](int i) { return Vector2(p.x[i], p.y[i]); };
     int closest = 0;
@@ -312,7 +311,7 @@ inline Twist follow(const Path& p, const Odom& s) {
         }
     }
     int target = closest;
-    while (target + 1 < p.count && (at(target) - here).norm() < kLookahead) {
+    while (target + 1 < p.count && (at(target) - here).norm() < lookahead) {
         ++target;
     }
     const Vector2 aim = at(target) - here;
@@ -320,4 +319,18 @@ inline Twist follow(const Path& p, const Odom& s) {
     const double to_end = (at(p.count - 1) - here).norm();
     const double wanted = std::min(0.8, 1.5 * to_end);
     return {wanted * std::max(0.0, std::cos(error)), std::clamp(3 * error, -3.0, 3.0)};
+}
+
+/// How much of its speed the rover keeps when tilted: all of it up to 10 degrees, then less
+/// and less down to 30% at 25 degrees, and none from 30 degrees on, where it could tip over.
+inline double slow_down(double roll, double pitch) {
+    constexpr double kDeg = std::numbers::pi / 180;
+    const double tilt = std::max(std::abs(roll), std::abs(pitch));
+    if (tilt >= 30 * kDeg) {
+        return 0;
+    }
+    if (tilt <= 10 * kDeg) {
+        return 1;
+    }
+    return std::max(0.3, 1 - 0.7 * (tilt - 10 * kDeg) / (15 * kDeg));
 }
