@@ -4,6 +4,7 @@
 #include "planning.hpp"
 
 #include <cstdio>
+#include <numbers>
 #include <optional>
 
 class Arbiter : public ihrs::core::Node {
@@ -43,6 +44,8 @@ public:
             d.length[i] = p.length;
             d.clearance[i] = p.clearance;
             d.turning[i] = p.turning;
+            d.climb[i] = p.climb;
+            d.steepest[i] = p.steepest;
             d.time = std::max(d.time, p.time);
         }
         d.winner = choose(candidates, winner_);
@@ -67,15 +70,20 @@ private:
     static void report(const Decision& d) {
         std::printf("waypoint %d: ", d.waypoint);
         if (d.winner < 0) {
-            std::printf("no path yet, driving straight at the goal\n");
+            std::printf("no path yet: the robot drives straight at the goal, the rover waits\n");
         } else {
             std::printf("following %s (cost %.2f)\n", kPlannerNames[d.winner], d.cost[d.winner]);
         }
         for (int i = 0; i < kPlanners; ++i) {
             if (d.has_path[i] != 0) {
-                std::printf("  %-5s cost %5.2f = %.2f m, %.2f m clear, %4.1f rad of turns, %5.1f ms%s\n",
+                std::printf("  %-5s cost %5.2f = %.2f m, %.2f m clear, %4.1f rad of turns, %5.1f ms",
                             kPlannerNames[i], d.cost[i], d.length[i], d.clearance[i], d.turning[i],
-                            d.compute_ms[i], i == d.winner ? "  <- chosen" : "");
+                            d.compute_ms[i]);
+                if (d.steepest[i] > 0) { // on the hills
+                    std::printf(", %.2f m up, steepest %.0f deg", d.climb[i],
+                                d.steepest[i] * 180 / std::numbers::pi);
+                }
+                std::printf("%s\n", i == d.winner ? "  <- chosen" : "");
             } else {
                 std::printf("  %-5s no path\n", kPlannerNames[i]);
             }

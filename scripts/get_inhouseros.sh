@@ -2,7 +2,7 @@
 # Builds InHouseROS and installs it in .deps/, so that CMake finds it there.
 # Usage: scripts/get_inhouseros.sh [tag]
 set -euo pipefail
-tag="${1:-v0.9.0}"
+tag="${1:-v0.10.0}"
 cd "$(dirname "$0")/.."
 src=".deps/src-$tag"
 [ -d "$src" ] || git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" \

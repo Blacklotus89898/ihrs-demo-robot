@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Drives the 3D rover at 4 times real time, then checks its topics, that it stops without
-# commands, and that a pause stops time and the lidar.
+# commands, that a pause stops time and the lidar, and that the terrain mappers run and exit
+# cleanly.
 # Usage: drive3d.sh <folder with the programs>
 set -euo pipefail
 bin="$1"
@@ -8,10 +9,13 @@ ihrs="${IHRS:-$(dirname "$0")/../.deps/install/bin/ihrs}"
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 
 "$bin/sim3d" & sim=$!
-sleep 1
+"$bin/elevation_mapper" >/dev/null & emap=$!
+"$bin/terrain_map" --source sensors >/dev/null & tmap=$!
+sleep 1.5
 list="$("$ihrs" topic list)"
 echo "$list"
-for topic in /odom /imu /clock /pose3d /imu3d /points /elevation_true; do
+for topic in /odom /imu /clock /pose3d /imu3d /points /elevation_true \
+             /elevation /terrain; do
   grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
 done
 
@@ -48,6 +52,9 @@ speed 0; sleep 0.3
 a="$(clock)"; s="$(scans)"; sleep 0.5
 check "paused clock" 'a == b' "$a" "$(clock)"
 check "paused lidar" 'a == b' "$s" "$(scans)"
-kill -INT "$sim"; wait "$sim"
-[ ! -e /dev/shm/robot_points ] || { echo "segment left behind"; exit 1; }
+kill -INT "$tmap" "$emap" "$sim"
+for p in "$tmap" "$emap" "$sim"; do wait "$p" || { echo "exit $? from pid $p"; exit 1; }; done
+for seg in points elevation terrain; do
+  [ ! -e "/dev/shm/robot_$seg" ] || { echo "segment left behind: $seg"; exit 1; }
+done
 echo "ok"

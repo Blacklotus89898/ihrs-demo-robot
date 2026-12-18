@@ -79,6 +79,8 @@ struct Path {
     float clearance{0}; // m from the robot's edge to the nearest obstacle in the map
     float turning{0};   // rad, all turns added up
     float x[kMaxPath]{}, y[kMaxPath]{};
+    float climb{0};    // m gained along the path, uphill parts only; 0 in 2D
+    float steepest{0}; // rad, the steepest slope crossed; 0 in 2D
 };
 
 /// What the arbiter chose, and why. Lower cost is better.
@@ -92,6 +94,8 @@ struct Decision {
     float clearance[kPlanners]{};
     float turning[kPlanners]{};
     float compute_ms[kPlanners]{};
+    float climb[kPlanners]{};    // m
+    float steepest[kPlanners]{}; // rad
 };
 
 // The 3D rover (sim3d).
@@ -132,4 +136,17 @@ struct Elevation {
     double origin_x{-8}, origin_y{-8}, resolution{0.1};
     std::int32_t width{kElevationCells}, height{kElevationCells};
     float h[kElevationCells * kElevationCells]{};
+};
+
+inline constexpr std::uint8_t kCellBlocked = 254; // too steep or too high a step
+
+/// What the rover can drive: per cell the height, the slope and a cost from 0 (flat) to 100,
+/// or kCellBlocked, or kUnknown (never seen). Same grid as Elevation.
+struct TerrainMap {
+    double time{0};
+    double origin_x{-8}, origin_y{-8}, resolution{0.1};
+    std::int32_t width{kElevationCells}, height{kElevationCells};
+    float h[kElevationCells * kElevationCells]{};           // m; NaN: unknown
+    float slope[kElevationCells * kElevationCells]{};       // rad; NaN: unknown
+    std::uint8_t cost[kElevationCells * kElevationCells]{};
 };

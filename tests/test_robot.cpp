@@ -4,8 +4,11 @@
 #include "../src/world.hpp"
 #include "../src/lidar3d.hpp"
 #include "../src/terrain.hpp"
+#include "../src/terrain_mapping.hpp"
 
 #include <algorithm>
+#include <limits>
+#include <memory>
 #include <cmath>
 #include <vector>
 #include <cstdio>
@@ -113,7 +116,7 @@ int main() {
         for (std::size_t i = 1; i < path.size(); ++i) {
             for (double f = 0; f <= 1; f += 0.01) {
                 const Vector2 p = path[i - 1] + (path[i] - path[i - 1]) * f;
-                CHECK((p - Vector2(1, 1)).norm() > 0.35 + kRobotRadius);
+                CHECK((p - Vector2(1, 1)).norm() > 0.35 + kRoomRobot.radius);
             }
         }
         const Path m = to_message(static_cast<PlannerId>(id), 1, 0, path, 2.0, terrain);
@@ -212,4 +215,137 @@ int main() {
     ray_to_point(origin, dir, 2, px, py, pz);
     CHECK(px == 1.0F && py == 2.0F && pz == 1.0F);
     std::printf("lidar ok\n");
+
+    // What can be driven, from the true heights: the ridge is blocked, the start is not.
+    auto truth = std::make_unique<Elevation>();
+    for (int j = 0; j < truth->height; ++j) {
+        for (int i = 0; i < truth->width; ++i) {
+            truth->h[j * truth->width + i] = static_cast<float>(
+                world_height(-8 + 0.1 * (i + 0.5), -8 + 0.1 * (j + 0.5)));
+        }
+    }
+    truth->h[5 * truth->width + 5] = std::numeric_limits<float>::quiet_NaN();
+    const auto drivable = std::make_unique<TerrainMap>(to_terrain(*truth));
+    const auto cell = [&](double x, double y) {
+        const int i = static_cast<int>(std::floor((x + 8) / 0.1));
+        const int j = static_cast<int>(std::floor((y + 8) / 0.1));
+        return drivable->cost[j * drivable->width + i];
+    };
+    CHECK(cell(3.0, 0.0) == kCellBlocked);
+    CHECK(cell(0.0, 0.0) < 50);
+    CHECK(drivable->cost[5 * drivable->width + 5] == kUnknown);
+
+    // Lidar points into heights: a miss (NaN) changes nothing.
+    ihrs::algo::perception::ElevationMap seen = make_elevation_map();
+    auto points = std::make_unique<Points>();
+    for (int k = 0; k < kLidarPoints; ++k) {
+        points->px[k] = points->py[k] = points->pz[k] = std::numeric_limits<float>::quiet_NaN();
+    }
+    points->z = 1;
+    points->px[7] = 1.05F;
+    points->py[7] = 1.05F;
+    points->pz[7] = 0.4F;
+    add_points(seen, *points);
+    const auto heights = std::make_unique<Elevation>(to_elevation(seen, 0));
+    int known = 0;
+    for (const float h : heights->h) {
+        known += std::isnan(h) ? 0 : 1;
+    }
+    CHECK(known == 1);
+    CHECK(std::abs(heights->h[90 * heights->width + 90] - 0.4F) < 1e-6F);
+    std::printf("terrain map ok\n");
+
+    // Planning on the hills: the rover is bigger, the ridge is a wall, the start stays free.
+    const Terrain hills = terrain_of(*drivable);
+    CHECK(hills.body.radius == kRover.radius);
+    CHECK(hills.cell_blocked(hills.col(3.0), hills.row(0.0)));
+    CHECK(space_of(hills, Vector2(0, 0)).is_free(Vector2(0, 0)));
+    auto wide = std::make_unique<TerrainMap>(*drivable);
+    wide->width = wide->height = 170;
+    const Terrain capped = terrain_of(*wide);
+    CHECK(capped.width == kElevationCells && capped.height == kElevationCells);
+    auto wide_heights = std::make_unique<Elevation>(*truth);
+    wide_heights->width = wide_heights->height = 170;
+    const auto wide_terrain = std::make_unique<TerrainMap>(to_terrain(*wide_heights));
+    CHECK(wide_terrain->width == kElevationCells);
+
+    // A* goes around the ridge's north end, where it fades out.
+    const auto around = run_planner(kAStar, hills, {0, 0}, {6, 0}, 1, kHillsTuning);
+    CHECK(!around.empty());
+    int near_ridge = 0;
+    for (const Vector2& q : around) {
+        if (std::abs(q.x() - kRidgeX) < 0.3) {
+            ++near_ridge;
+            CHECK(q.y() > 2.0);
+        }
+    }
+    CHECK(near_ridge > 0);
+    const double around_m = ap::pathLength(around);
+    std::printf("around the ridge: %.1f m\n", around_m);
+    CHECK(around_m > 10 && around_m < 18);
+
+    // Climb: the metres gained along a path, over a 0.5 m hill; unknown heights are skipped.
+    auto bump = std::make_unique<Elevation>();
+    for (int j = 0; j < bump->height; ++j) {
+        for (int i = 0; i < bump->width; ++i) {
+            const double x = -8 + 0.1 * (i + 0.5);
+            const double y = -8 + 0.1 * (j + 0.5);
+            bump->h[j * bump->width + i] = static_cast<float>(0.5 * std::exp(-(x * x + y * y) / 2));
+        }
+    }
+    const auto bump_map = std::make_unique<TerrainMap>(to_terrain(*bump));
+    const Terrain over = terrain_of(*bump_map);
+    const std::vector<Vector2> across{{-4, 0}, {4, 0}};
+    const Path climbed = to_message(kAStar, 0, 0, across, 1.0, over);
+    std::printf("climb over the bump: %.2f m, steepest %.1f deg\n", climbed.climb,
+                climbed.steepest * 180 / std::numbers::pi);
+    CHECK(std::abs(climbed.climb - 0.5F) < 0.1F);
+    CHECK(climbed.steepest > 0.2F && climbed.steepest < 0.4F);
+    for (int j = 0; j < bump->height; ++j) {
+        for (int i = 90; i < 95; ++i) {
+            bump->h[j * bump->width + i] = std::numeric_limits<float>::quiet_NaN();
+        }
+    }
+    const auto holes = std::make_unique<TerrainMap>(to_terrain(*bump));
+    const Path gaps = to_message(kAStar, 0, 0, across, 1.0, terrain_of(*holes));
+    CHECK(std::isfinite(gaps.climb) && std::isfinite(gaps.steepest) && std::isfinite(cost_of(gaps)));
+
+    // In 2D, nothing to climb: the cost is what it was.
+    Path flat{};
+    flat.count = 2;
+    flat.length = 2;
+    flat.turning = 1;
+    flat.clearance = 0.5F;
+    CHECK(std::abs(cost_of(flat) - 2.15) < 1e-6);
+    std::printf("planning on hills ok\n");
+
+    // On slopes the rover slows down, and it stops before it can tip over.
+    const double deg = std::numbers::pi / 180;
+    CHECK(slow_down(0, 0) == 1.0);
+    CHECK(slow_down(5 * deg, -8 * deg) == 1.0);
+    CHECK(slow_down(0, 20 * deg) > 0.3 && slow_down(0, 20 * deg) < 1.0);
+    CHECK(std::abs(slow_down(-25 * deg, 0) - 0.3) < 1e-9);
+    CHECK(slow_down(31 * deg, 0) == 0.0 && slow_down(0, -30 * deg) == 0.0);
+
+    // A rover-sized arrival distance.
+    Route loose({{1, 0}, {2, 0}}, 0.4);
+    CHECK(!loose.advance(Odom{0, 0.5, 0, 0, 0, 0}));
+    CHECK(loose.advance(Odom{0, 0.7, 0, 0, 0, 0}) && loose.goal().waypoint == 1);
+
+    // Without a path the 2D robot drives straight at its goal; the rover waits for a plan,
+    // since straight ahead may be a ridge.
+    const Goal east{6, 0, 1, 0};
+    const Odom here{0, 0, 0, 0, 0, 0};
+    const Pose3d level{};
+    CHECK(autopilot(nullptr, east, here, nullptr).speed > 0.5);
+    const Twist wait = autopilot(nullptr, east, here, &level);
+    CHECK(wait.speed == 0 && wait.turn_rate == 0);
+    Path line{};
+    line.count = 2;
+    line.x[1] = 6;
+    CHECK(autopilot(&line, east, here, &level).speed > 0.5);
+    Pose3d steep{};
+    steep.pitch = 31 * deg;
+    CHECK(autopilot(&line, east, here, &steep).speed == 0);
+    std::printf("slopes ok\n");
 }

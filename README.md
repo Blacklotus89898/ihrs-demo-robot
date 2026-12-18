@@ -105,15 +105,51 @@ teleop, the mux, pause and speed, and `ihrs bag` work with it. Only a 3D rover h
 | `/points` | a 3D lidar: 16 rings from -15 to +15 degrees x 360 beams, 15 m, world frame, NaN for a miss | 10 Hz |
 | `/elevation_true` | the true height map, 160 x 160 cells of 0.1 m, rocks included | 1 Hz |
 
-The ridge at x = 3 is too steep to climb: drive straight at it and the rover flips over. The
-planners and the map of what the rover has seen come next.
+The ridge at x = 3 is too steep to climb: drive straight at it and the rover flips over.
+
+### Driving itself around the ridge
+
+```bash
+./run3d.sh                 # plans on what its lidar has seen (MAP=sensors, the default)
+MAP=truth VIEW=1 ./run3d.sh   # plans on the real heights, with the 3D window
+```
+
+The route runs (0, 0) → (6, 0) → (6, 5) → (0, 5). The ridge cuts the first leg, so the
+rover has to find its north end, where the ridge fades out.
+
+- `elevation_mapper` fuses each turn of `/points` into one height per 10 cm cell (InHouseROS's
+  `ElevationMap`: a measurement counts more the closer it was taken) and publishes
+  `/elevation` twice per simulated second.
+- `terrain_map --source sensors|truth` takes those heights, or the real ones, and works out
+  each cell's slope and step (`traversability()`). It publishes `/terrain`: a cost from 0
+  (flat) to 100, blocked past 25 degrees or a 0.15 m step, or unknown. Unknown counts as free,
+  so in `sensors` mode the first plans run straight at the ridge and bend around it as the
+  lidar sees it.
+- The four planners (`path_planner <algo> --3d`) plan on `/terrain`. Blocked cells are grown
+  by the rover's size (0.4 m, plus 0.15 m to spare). Each path is also measured for the
+  metres climbed and the steepest slope crossed.
+- The arbiter's cost adds 3 m per metre climbed and a penalty for slopes past 15 degrees, so a
+  short path over a hill can lose to a longer flat one. Its report shows both figures:
+
+  ```
+  waypoint 1: following RRT* (cost 10.79)
+    A*    cost 12.38 = 10.46 m, 0.18 m clear, 10.1 rad of turns,   0.7 ms, 0.00 m up, steepest 4 deg
+    PRM   cost 10.92 = 10.28 m, 0.21 m clear,  2.4 rad of turns,   7.6 ms, 0.01 m up, steepest 4 deg
+    RRT   cost 20.05 = 16.99 m, 0.22 m clear, 14.1 rad of turns,   0.2 ms, 0.26 m up, steepest 13 deg
+    RRT*  cost 10.79 = 10.10 m, 0.20 m clear,  2.4 rad of turns,   8.5 ms, 0.01 m up, steepest 4 deg  <- chosen
+  ```
+- `controller --3d` looks further ahead and slows down from 10 degrees of tilt (to 30% at 25).
+  It stops at 30 degrees, before the rover can tip over. Without a fresh path it waits,
+  instead of driving straight at the goal as the 2D robot does.
+
+The viewer with the real and the seen terrain side by side comes next.
 
 ## Run it
 
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.9.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.10.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
@@ -134,7 +170,10 @@ ihrs topic pub /teleop 0.3 0 --as f64x2 --segment /robot_teleop   # drive withou
 `ctest --test-dir build` checks the steering, the map and each planner's path around the
 pillar, drives a lap while the arbiter, the controller, the mux and the simulator are killed
 with `kill -9` and restarted, and drives with `teleop` through a pipe. With MuJoCo, it also
-drives `sim3d` and checks its topics, its stop without commands and its pause.
+drives `sim3d` and checks its topics, its stop without commands and its pause, then lets the
+rover drive itself around the ridge to (6, 0), once on the real map and once on what its lidar
+saw, never tilting 30 degrees. Slow builds (sanitizers) can run it in real time:
+`SPEED=1 tests/drive3d_route.sh <build folder> sensors`.
 
 What building this showed about InHouseROS: [docs/findings.md](docs/findings.md).
 

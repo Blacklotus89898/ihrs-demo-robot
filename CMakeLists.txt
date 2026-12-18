@@ -10,13 +10,14 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 
 list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get_inhouseros.sh
-find_package(InHouseROS 0.9 REQUIRED)
+find_package(InHouseROS 0.10 REQUIRED)
 
-foreach(program sim controller planner mux teleop mapper path_planner arbiter)
+foreach(program sim controller planner mux teleop mapper path_planner arbiter
+        elevation_mapper terrain_map)
   add_executable(${program} src/${program}.cpp)
   target_link_libraries(${program} PRIVATE ihrs::bridge)
 endforeach()
-foreach(program mapper path_planner arbiter controller)
+foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map)
   target_link_libraries(${program} PRIVATE ihrs::algo)
 endforeach()
 
@@ -60,4 +61,8 @@ add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE
 add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE_DIR:sim>)
 if(TARGET sim3d)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)
+  foreach(map truth sensors)
+    add_test(NAME drive3d_route_${map}
+             COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d_route.sh $<TARGET_FILE_DIR:sim3d> ${map})
+  endforeach()
 endif()

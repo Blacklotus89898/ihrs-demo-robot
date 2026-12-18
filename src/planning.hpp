@@ -17,25 +17,51 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <vector>
 
 using ihrs::algo::Vector2;
 namespace ap = ihrs::algo::planning;
 
-inline constexpr double kRobotRadius = 0.15;
-inline constexpr double kMargin = 0.12;                     // kept between robot and obstacle
-inline constexpr double kGrow = kRobotRadius + kMargin;     // obstacles grow by this
-inline constexpr double kStartBubble = 0.3;                 // always free around the robot
+/// How big the robot is to the planners.
+struct Body {
+    double radius;       // m
+    double margin;       // m kept between the robot and anything it must avoid
+    double start_bubble; // m around the robot that always counts as free
+};
+inline constexpr Body kRoomRobot{0.15, 0.12, 0.3}; // the 2D robot in its 4 m room
+inline constexpr Body kRover{0.4, 0.15, 0.6};      // the 3D rover on the hills
 
-/// The map as a planner needs it: which cells the robot's centre must avoid.
+/// How hard each planner tries, and how finely it checks edges.
+struct Tuning {
+    int prm_samples;
+    double prm_radius;
+    double rrt_step;
+    int rrt_iterations;
+    double rrtstar_step;
+    int rrtstar_iterations;
+    double rrtstar_rewire;
+    double edge_resolution; // m between the points checked along an edge
+};
+inline constexpr Tuning kRoomTuning{400, 0.8, 0.25, 5000, 0.25, 1200, 0.6, 0.02};
+inline constexpr Tuning kHillsTuning{900, 2.0, 0.5, 8000, 0.5, 2000, 1.5, 0.05};
+
+/// The map as a planner needs it: which cells the robot's centre must avoid and, on the
+/// hills, the height and slope of each cell.
 struct Terrain {
     double origin_x = 0, origin_y = 0, resolution = 0.05;
     int width = 0, height = 0;
-    std::vector<std::uint8_t> blocked; // 1: an obstacle is within kGrow
-    std::vector<Vector2> obstacles;    // centres of the occupied cells
+    std::vector<std::uint8_t> blocked; // 1: an obstacle is within radius + margin
+    std::vector<Vector2> obstacles;    // centres of the cells to avoid
+    Body body = kRoomRobot;
+    std::vector<float> heights; // m, NaN: unknown; empty in 2D
+    std::vector<float> slopes;  // rad, NaN: unknown; empty in 2D
 
+    [[nodiscard]] bool inside(int i, int j) const {
+        return i >= 0 && j >= 0 && i < width && j < height;
+    }
     [[nodiscard]] bool cell_blocked(int i, int j) const {
-        return i < 0 || j < 0 || i >= width || j >= height || blocked[j * width + i] != 0;
+        return !inside(i, j) || blocked[j * width + i] != 0;
     }
     [[nodiscard]] int col(double x) const {
         return static_cast<int>(std::floor((x - origin_x) / resolution));
@@ -52,32 +78,70 @@ struct Terrain {
         for (const Vector2& o : obstacles) {
             best = std::min(best, (o - p).norm());
         }
-        return best - resolution / 2 - kRobotRadius;
+        return best - resolution / 2 - body.radius;
+    }
+    /// Height and slope at p, NaN where unknown, outside or in 2D.
+    [[nodiscard]] float height_at(const Vector2& p) const { return at(heights, p); }
+    [[nodiscard]] float slope_at(const Vector2& p) const { return at(slopes, p); }
+
+    /// Marks cell (i, j) as one to avoid, and every cell whose centre is within radius +
+    /// margin of it as blocked.
+    void avoid(int i, int j) {
+        const double grow = body.radius + body.margin;
+        const int reach = static_cast<int>(std::ceil(grow / resolution));
+        const Vector2 o = centre(i, j);
+        obstacles.push_back(o);
+        for (int b = j - reach; b <= j + reach; ++b) {
+            for (int a = i - reach; a <= i + reach; ++a) {
+                if (inside(a, b) && (centre(a, b) - o).norm() <= grow + resolution / 2) {
+                    blocked[b * width + a] = 1;
+                }
+            }
+        }
+    }
+
+private:
+    [[nodiscard]] float at(const std::vector<float>& layer, const Vector2& p) const {
+        const int i = col(p.x());
+        const int j = row(p.y());
+        return layer.empty() || !inside(i, j) ? std::numeric_limits<float>::quiet_NaN()
+                                              : layer[j * width + i];
     }
 };
 
-/// Occupied cells (more likely than not) grow by kGrow; unknown cells count as free.
+/// Occupied cells (more likely than not) are avoided; unknown cells count as free.
 inline Terrain terrain_of(const Map& m) {
     Terrain t{m.origin_x, m.origin_y, m.resolution, m.width, m.height,
-              std::vector<std::uint8_t>(static_cast<std::size_t>(m.width * m.height), 0), {}};
-    const int reach = static_cast<int>(std::ceil(kGrow / m.resolution));
+              std::vector<std::uint8_t>(static_cast<std::size_t>(m.width * m.height), 0), {},
+              kRoomRobot, {}, {}};
     for (int j = 0; j < m.height; ++j) {
         for (int i = 0; i < m.width; ++i) {
             const std::uint8_t c = m.cell[j * m.width + i];
-            if (c == kUnknown || c <= 50) {
-                continue;
+            if (c != kUnknown && c > 50) {
+                t.avoid(i, j);
             }
-            const Vector2 o = t.centre(i, j);
-            t.obstacles.push_back(o);
-            for (int dj = -reach; dj <= reach; ++dj) {
-                for (int di = -reach; di <= reach; ++di) {
-                    const int a = i + di;
-                    const int b = j + dj;
-                    if (a >= 0 && b >= 0 && a < m.width && b < m.height &&
-                        (t.centre(a, b) - o).norm() <= kGrow + m.resolution / 2) {
-                        t.blocked[b * m.width + a] = 1;
-                    }
-                }
+        }
+    }
+    return t;
+}
+
+/// Too steep or too high a step is avoided, by the rover's size; unknown cells count as free.
+/// A message claiming more than 160 x 160 cells is read as 160 x 160.
+inline Terrain terrain_of(const TerrainMap& m) {
+    const int width = std::clamp(m.width, 0, kElevationCells);
+    const int height = std::clamp(m.height, 0, kElevationCells);
+    const auto cells = static_cast<std::size_t>(width * height);
+    Terrain t{m.origin_x, m.origin_y, m.resolution, width, height,
+              std::vector<std::uint8_t>(cells, 0), {}, kRover,
+              std::vector<float>(cells), std::vector<float>(cells)};
+    for (int j = 0; j < height; ++j) {
+        for (int i = 0; i < width; ++i) {
+            const int k = j * width + i;
+            const int from = k; // read as a width-wide grid: never past the arrays
+            t.heights[k] = m.h[from];
+            t.slopes[k] = m.slope[from];
+            if (m.cost[from] == kCellBlocked) {
+                t.avoid(i, j);
             }
         }
     }
@@ -86,21 +150,23 @@ inline Terrain terrain_of(const Map& m) {
 
 /// Free where the terrain is, and always right around the robot, so that it can leave a
 /// spot that has become blocked.
-inline ap::Space space_of(const Terrain& t, const Vector2& start) {
+inline ap::Space space_of(const Terrain& t, const Vector2& start, double edge_resolution = 0.02) {
     ap::Space s;
     s.min = Vector2(t.origin_x, t.origin_y);
     s.max = Vector2(t.origin_x + t.width * t.resolution, t.origin_y + t.height * t.resolution);
-    s.resolution = 0.02;
+    s.resolution = edge_resolution;
     s.is_free = [&t, start](const Vector2& p) {
-        return (p - start).norm() < kStartBubble || !t.cell_blocked(t.col(p.x()), t.row(p.y()));
+        return (p - start).norm() < t.body.start_bubble ||
+               !t.cell_blocked(t.col(p.x()), t.row(p.y()));
     };
     return s;
 }
 
-/// Each planner as the demo tunes it for a 4 m room.
+/// Runs one planner, tuned for the 4 m room (kRoomTuning) or the hills (kHillsTuning).
 inline std::vector<Vector2> run_planner(PlannerId id, const Terrain& t, const Vector2& start,
-                                        const Vector2& goal, std::uint32_t seed) {
-    const ap::Space space = space_of(t, start);
+                                        const Vector2& goal, std::uint32_t seed,
+                                        const Tuning& tune = kRoomTuning) {
+    const ap::Space space = space_of(t, start, tune.edge_resolution);
     switch (id) {
     case kAStar: {
         ap::GridMap grid(t.width, t.height);
@@ -124,23 +190,26 @@ inline std::vector<Vector2> run_planner(PlannerId id, const Terrain& t, const Ve
         return path;
     }
     case kPrm: {
-        ap::PRM prm(400, 0.8, seed);
+        ap::PRM prm(tune.prm_samples, tune.prm_radius, seed);
         prm.buildRoadmap(space); // anew each time: the map changes
         return prm.plan(start, goal);
     }
     case kRrt:
-        return ap::RRT(0.25, 5000, 0.1, seed).plan(space, start, goal);
+        return ap::RRT(tune.rrt_step, tune.rrt_iterations, 0.1, seed).plan(space, start, goal);
     case kRrtStar:
-        return ap::RRTStar(0.25, 1200, 0.6, 0.05, seed).plan(space, start, goal);
+        return ap::RRTStar(tune.rrtstar_step, tune.rrtstar_iterations, tune.rrtstar_rewire, 0.05,
+                           seed)
+            .plan(space, start, goal);
     default:
         return {};
     }
 }
 
-/// The path as a message, measured: length, turning and the smallest clearance.
+/// The path as a message, measured: length, turning, the smallest clearance and, on the
+/// hills, the metres climbed and the steepest slope crossed.
 inline Path to_message(PlannerId id, int waypoint, double time, const std::vector<Vector2>& path,
                        double compute_ms, const Terrain& t) {
-    Path m{time, id, waypoint, 0, static_cast<float>(compute_ms), 0, 0, 0, {}, {}};
+    Path m{time, id, waypoint, 0, static_cast<float>(compute_ms), 0, 0, 0, {}, {}, 0, 0};
     if (path.size() < 2) {
         return m;
     }
@@ -155,6 +224,9 @@ inline Path to_message(PlannerId id, int waypoint, double time, const std::vecto
     }
     double turning = 0;
     double clearance = std::numeric_limits<double>::infinity();
+    double climb = 0;
+    double steepest = 0;
+    float last_height = std::numeric_limits<float>::quiet_NaN(); // unknown cells are skipped
     for (std::size_t i = 0; i < kept.size(); ++i) {
         m.x[i] = static_cast<float>(kept[i].x());
         m.y[i] = static_cast<float>(kept[i].y());
@@ -169,8 +241,17 @@ inline Path to_message(PlannerId id, int waypoint, double time, const std::vecto
             const int n = std::max(1, static_cast<int>((b - a).norm() / 0.05));
             for (int k = 0; k <= n; ++k) {
                 const Vector2 p = a + (b - a) * (static_cast<double>(k) / n);
-                if ((p - path.front()).norm() >= kStartBubble) { // the start is not chosen
+                if ((p - path.front()).norm() >= t.body.start_bubble) { // the start is not chosen
                     clearance = std::min(clearance, t.clearance(p));
+                }
+                const float h = t.height_at(p);
+                if (!std::isnan(h)) {
+                    climb += std::isnan(last_height) ? 0.0 : std::max(0.0F, h - last_height);
+                    last_height = h;
+                }
+                const float slope = t.slope_at(p);
+                if (!std::isnan(slope)) {
+                    steepest = std::max(steepest, static_cast<double>(slope));
                 }
             }
         }
@@ -179,19 +260,25 @@ inline Path to_message(PlannerId id, int waypoint, double time, const std::vecto
     m.length = static_cast<float>(ap::pathLength(kept));
     m.turning = static_cast<float>(turning);
     m.clearance = static_cast<float>(std::isfinite(clearance) ? clearance : 9.0);
+    m.climb = static_cast<float>(climb);
+    m.steepest = static_cast<float>(steepest);
     return m;
 }
 
 /// Lower is better: metres of path, plus penalties for turning, for passing close to
-/// obstacles, and for planning slowly.
+/// obstacles, for planning slowly and, on the hills, for climbing and for steep ground.
 inline double cost_of(const Path& p) {
     constexpr double kPerRadian = 0.15;    // m per radian of turning
     constexpr double kWantedClear = 0.25;  // m; closer than this costs
     constexpr double kPerMetreClose = 6.0; // m per metre closer than that
     constexpr double kPerSecond = 2.0;     // m per second of planning
+    constexpr double kPerMetreUp = 3.0;    // m per metre climbed
+    constexpr double kEasySlope = 15 * std::numbers::pi / 180; // steeper than this costs
+    constexpr double kPerRadianSteep = 4.0; // m per radian steeper than that
     return p.length + kPerRadian * p.turning +
            kPerMetreClose * std::max(0.0, kWantedClear - static_cast<double>(p.clearance)) +
-           kPerSecond * p.compute_ms / 1000.0;
+           kPerSecond * p.compute_ms / 1000.0 + kPerMetreUp * p.climb +
+           kPerRadianSteep * std::max(0.0, static_cast<double>(p.steepest) - kEasySlope);
 }
 
 /// The planner whose path costs least, or -1 if none has one. The current choice stays
@@ -214,9 +301,8 @@ inline int choose(const Path* const (&paths)[kPlanners], int current) {
     return best;
 }
 
-/// Steers along the path: towards the point kLookahead further along than the closest one.
-inline Twist follow(const Path& p, const Odom& s) {
-    constexpr double kLookahead = 0.35;
+/// Steers along the path: towards the point `lookahead` further along than the closest one.
+inline Twist follow(const Path& p, const Odom& s, double lookahead = 0.35) {
     const Vector2 here(s.x, s.y);
     const auto at = [&](int i) { return Vector2(p.x[i], p.y[i]); };
     int closest = 0;
@@ -226,7 +312,7 @@ inline Twist follow(const Path& p, const Odom& s) {
         }
     }
     int target = closest;
-    while (target + 1 < p.count && (at(target) - here).norm() < kLookahead) {
+    while (target + 1 < p.count && (at(target) - here).norm() < lookahead) {
         ++target;
     }
     const Vector2 aim = at(target) - here;
@@ -234,4 +320,36 @@ inline Twist follow(const Path& p, const Odom& s) {
     const double to_end = (at(p.count - 1) - here).norm();
     const double wanted = std::min(0.8, 1.5 * to_end);
     return {wanted * std::max(0.0, std::cos(error)), std::clamp(3 * error, -3.0, 3.0)};
+}
+
+/// How much of its speed the rover keeps when tilted: all of it up to 10 degrees, then less
+/// and less down to 30% at 25 degrees, and none from 30 degrees on, where it could tip over.
+inline double slow_down(double roll, double pitch) {
+    constexpr double kDeg = std::numbers::pi / 180;
+    const double tilt = std::max(std::abs(roll), std::abs(pitch));
+    if (tilt >= 30 * kDeg) {
+        return 0;
+    }
+    if (tilt <= 10 * kDeg) {
+        return 1;
+    }
+    return std::max(0.3, 1 - 0.7 * (tilt - 10 * kDeg) / (15 * kDeg));
+}
+
+/// What the controller sends. path: a fresh path to the current goal, or nullptr. pose:
+/// the rover's tilt on the hills, or nullptr for the 2D robot. Without a path the 2D robot
+/// drives straight at its goal; the rover stops and waits for one, since straight ahead may
+/// be a ridge. On the hills it looks further ahead and slows down with the tilt.
+inline Twist autopilot(const Path* path, const Goal& goal, const Odom& s, const Pose3d* pose) {
+    if (pose == nullptr) {
+        return path != nullptr ? follow(*path, s) : drive_to(goal, s);
+    }
+    if (path == nullptr) {
+        return {0, 0};
+    }
+    Twist cmd = follow(*path, s, 0.8);
+    const double keep = slow_down(pose->roll, pose->pitch);
+    cmd.speed *= keep;
+    cmd.turn_rate *= keep;
+    return cmd;
 }
