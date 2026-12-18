@@ -1,16 +1,15 @@
-// Scores the planners' paths to the current goal and picks one, 5 times per second.
+// Scores the planners' paths to the current goal and picks one, 20 times per second.
 // Publishes it on /path and the scores on /decision; prints each change of mind.
 #include "link.hpp"
 #include "planning.hpp"
 
-#include <chrono>
 #include <cstdio>
 #include <optional>
 
 class Arbiter : public ihrs::core::Node {
 public:
     explicit Arbiter(ihrs::core::NodeHandle node)
-        : path_(node, "/path"), decision_(node, "/decision"),
+        : time_(node), path_(node, "/path"), decision_(node, "/decision"),
           goal_(node, "/goal", [this](const Goal& g) { goal_value_ = g; }, ihrs::ipc::Start::Latest),
           in_{{node, kPlannerTopics[kAStar], [this](const Path& p) { store(p); }},
               {node, kPlannerTopics[kPrm], [this](const Path& p) { store(p); }},
@@ -21,14 +20,17 @@ public:
         if (!goal_value_) {
             return;
         }
-        // Only fresh paths to the current goal take part.
-        const auto now = std::chrono::steady_clock::now();
+        // Only paths to the current goal, planned in the last 3 simulated seconds, take part.
+        const double now = time_.now();
         const Path* candidates[kPlanners] = {};
         Decision d;
         d.waypoint = goal_value_->waypoint;
         for (int i = 0; i < kPlanners; ++i) {
             const Path& p = latest_[i];
-            if (p.waypoint != d.waypoint || now - received_[i] > std::chrono::seconds(3)) {
+            if (p.count == 0 && p.compute_ms == 0) {
+                continue; // nothing from this planner yet
+            }
+            if (p.waypoint != d.waypoint || now - p.time > 3.0 || now < p.time) {
                 continue;
             }
             d.compute_ms[i] = p.compute_ms;
@@ -59,7 +61,6 @@ private:
     void store(const Path& p) {
         if (p.planner >= 0 && p.planner < kPlanners) {
             latest_[p.planner] = p;
-            received_[p.planner] = std::chrono::steady_clock::now();
         }
     }
 
@@ -83,10 +84,10 @@ private:
     }
 
     Path latest_[kPlanners]{};
-    std::chrono::steady_clock::time_point received_[kPlanners]{};
     std::optional<Goal> goal_value_;
     int winner_ = -1;
     int waypoint_ = -1;
+    SimTime time_;
     Output<Path> path_;
     Output<Decision> decision_;
     Input<Goal> goal_;
@@ -97,5 +98,5 @@ int main() {
     ihrs::core::Context ctx;
     ihrs::core::Executor exec(ctx);
     Arbiter arbiter(ctx.create_node("arbiter"));
-    run(exec, arbiter, 5);
+    run(exec, arbiter, 20);
 }

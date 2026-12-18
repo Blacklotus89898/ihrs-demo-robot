@@ -3,7 +3,7 @@
 # Usage: drive.sh <folder with the programs>
 set -euo pipefail
 bin="$1"
-ihrs="$(dirname "$0")/../.deps/install/bin/ihrs"
+ihrs="${IHRS:-$(dirname "$0")/../.deps/install/bin/ihrs}"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "${log:-}"' EXIT
 
 echo "== Ctrl+C on a program that runs at 1 Hz"
@@ -32,7 +32,7 @@ sleep 2
 
 list="$("$ihrs" topic list)"
 echo "$list"
-for topic in /odom /imu /scan /map /cmd_vel /cmd_vel_auto /goal \
+for topic in /odom /imu /scan /map /cmd_vel /cmd_vel_auto /goal /clock \
   /path_astar /path_prm /path_rrt /path_rrtstar /path /decision; do
   grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
 done
@@ -55,6 +55,18 @@ sleep 2
 echo "== killing the simulator"
 kill -9 "$sim"; sleep 1
 "$bin/sim" &
+sleep 0.5
+
+echo "== simulated time: paused, then 4 times as fast"
+clock() { "$ihrs" topic echo /clock --as f64x2 --count 1 | tail -1 | cut -d' ' -f1; }
+speed() { "$ihrs" topic pub /sim_speed "$1" --as f64 --segment /robot_sim_speed --count 1 >/dev/null; }
+speed 0; sleep 0.3
+a=$(clock); sleep 1; b=$(clock)
+echo "paused: $a -> $b"
+[ "$a" = "$b" ] || { echo "time went on while paused"; exit 1; }
+speed 4; sleep 1; c=$(clock)
+echo "x4: $b -> $c in about 1 s"
+awk -v b="$b" -v c="$c" 'BEGIN { exit !(c - b > 2.5) }' || { echo "not faster"; exit 1; }
 
 for _ in $(seq 60); do
   kill -0 "$planner" 2>/dev/null || { wait "$planner"; echo "lap done"; exit 0; }

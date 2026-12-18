@@ -1,20 +1,18 @@
 // Passes on the speed commands of the keyboard (/teleop) while it keeps sending, and
-// those of the controller (/cmd_vel_auto) otherwise, 50 times per second.
+// those of the controller (/cmd_vel_auto) otherwise, 50 times per second. Silence is
+// measured in simulated time.
 #include "link.hpp"
 #include "robot.hpp"
 
-#include <chrono>
 #include <cstdio>
 #include <optional>
 
 class Mux : public ihrs::core::Node {
-    using Clock = std::chrono::steady_clock;
-
 public:
     explicit Mux(ihrs::core::NodeHandle node)
-        : cmd_(node, "/cmd_vel"),
-          auto_(node, "/cmd_vel_auto", [this](const Twist& t) { auto_last_ = {t, Clock::now()}; }),
-          teleop_(node, "/teleop", [this](const Twist& t) { teleop_last_ = {t, Clock::now()}; }) {}
+        : time_(node), cmd_(node, "/cmd_vel"),
+          auto_(node, "/cmd_vel_auto", [this](const Twist& t) { auto_last_ = {t, time_.now()}; }),
+          teleop_(node, "/teleop", [this](const Twist& t) { teleop_last_ = {t, time_.now()}; }) {}
 
     void on_update(double) override {
         const Source source = pick_source(age(auto_last_), age(teleop_last_));
@@ -34,16 +32,18 @@ public:
 private:
     struct Last {
         Twist command;
-        Clock::time_point when;
+        double when; // simulated s
     };
 
-    static double age(const std::optional<Last>& last) {
-        return last ? std::chrono::duration<double>(Clock::now() - last->when).count() : -1;
+    /// Simulated seconds since `last`; negative if none came yet (or no /clock).
+    [[nodiscard]] double age(const std::optional<Last>& last) const {
+        return last && last->when >= 0 ? time_.now() - last->when : -1;
     }
 
     std::optional<Last> auto_last_;
     std::optional<Last> teleop_last_;
     Source source_ = Source::None;
+    SimTime time_;
     Output<Twist> cmd_;
     Input<Twist> auto_;
     Input<Twist> teleop_;

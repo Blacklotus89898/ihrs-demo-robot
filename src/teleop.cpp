@@ -1,9 +1,11 @@
 // Drives the robot from the keyboard: publishes /teleop 20 times per second while in
-// control. The mux then follows it instead of the controller.
+// control. The mux then follows it instead of the controller. Also pauses the simulator
+// and changes its speed, through /sim_speed.
 #include "link.hpp"
 #include "robot.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <cstdio>
 #include <poll.h>
 #include <termios.h>
@@ -11,7 +13,8 @@
 
 constexpr const char* kHelp =
     "w/s or up/down: faster/slower   a/d or left/right: turn   space: stop\n"
-    "t: take or give back control    q or Ctrl+C: quit\n";
+    "t: take or give back control    q or Ctrl+C: quit\n"
+    "p: pause or resume the simulator   + or -: run it faster or slower\n";
 
 /// Puts the terminal in a mode that delivers keys at once, without echo, and back.
 class RawTerminal {
@@ -65,7 +68,7 @@ private:
 class Teleop : public ihrs::core::Node {
 public:
     Teleop(ihrs::core::NodeHandle node, ihrs::core::Executor& exec)
-        : exec_(exec), cmd_(node, "/teleop") {}
+        : exec_(exec), node_(node), time_(node), cmd_(node, "/teleop") {}
 
     void on_update(double) override {
         for (char k = RawTerminal::key(); k != 0; k = RawTerminal::key()) {
@@ -74,8 +77,13 @@ public:
         if (in_control_) {
             cmd_.publish(command_);
         }
-        std::printf("\r%-10s speed %+.1f m/s  turn %+.1f rad/s  ",
-                    in_control_ ? "DRIVING" : "watching", command_.speed, command_.turn_rate);
+        char sim[32] = "no simulator";
+        if (time_.now() >= 0) {
+            std::snprintf(sim, sizeof sim, time_.speed() == 0 ? "sim %.1f s PAUSED" : "sim %.1f s x%g",
+                          time_.now(), time_.speed());
+        }
+        std::printf("\r%-10s speed %+.1f m/s  turn %+.1f rad/s  %-20s",
+                    in_control_ ? "DRIVING" : "watching", command_.speed, command_.turn_rate, sim);
         std::fflush(stdout);
     }
 
@@ -95,6 +103,10 @@ private:
             in_control_ = !in_control_;
             command_ = {}; // never resume with an old command
             break;
+        case 'p': set_sim_speed(paused_ ? resume_speed_ : 0.0); break;
+        case '+':
+        case '=': set_sim_speed(std::min(4.0, (paused_ ? resume_speed_ : speed_) * 2)); break;
+        case '-': set_sim_speed(std::max(0.25, (paused_ ? resume_speed_ : speed_) / 2)); break;
         case 'q': exec_.stop(); break;
         default: break;
         }
@@ -102,7 +114,28 @@ private:
         command_.turn_rate = std::clamp(command_.turn_rate, -kMaxTurn, kMaxTurn);
     }
 
+    /// Publishes the speed; a simulator started later reads the latest one. The topic is
+    /// only created at the first press: until then `ihrs topic pub /sim_speed`
+    /// may set it instead.
+    void set_sim_speed(double speed) {
+        if (!speed_out_) {
+            speed_out_ = std::make_unique<Output<SimSpeed>>(node_, "/sim_speed");
+        }
+        paused_ = speed == 0;
+        if (!paused_) {
+            resume_speed_ = speed;
+        }
+        speed_ = speed;
+        speed_out_->publish({speed});
+    }
+
     ihrs::core::Executor& exec_;
+    ihrs::core::NodeHandle node_;
+    SimTime time_;
+    std::unique_ptr<Output<SimSpeed>> speed_out_;
+    double speed_ = 1.0;
+    double resume_speed_ = 1.0;
+    bool paused_ = false;
     Twist command_;
     bool in_control_ = false; // press t to drive
     Output<Twist> cmd_;

@@ -14,6 +14,17 @@ struct Odom {
     double speed{0}, turn_rate{0};
 };
 
+/// Simulated time, published by the simulator at every update, also while paused.
+struct SimClock {
+    double time{0};  // s since the simulator started
+    double speed{1}; // simulated seconds per real second; 0: paused
+};
+
+/// How fast the simulator should run: 1 is real time, 0 pauses it.
+struct SimSpeed {
+    double speed{1};
+};
+
 struct Twist {
     double speed{0}, turn_rate{0};
 };

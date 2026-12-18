@@ -10,13 +10,13 @@ programs that talk through shared memory with
 
 | Program | Reads | Publishes | Rate |
 | :--- | :--- | :--- | --: |
-| `sim` | `/cmd_vel` | `/odom`, `/imu`; `/scan` (360 beams, 4 m) | 200 Hz; 10 Hz |
+| `sim` | `/cmd_vel`, `/sim_speed` | `/odom`, `/imu`; `/scan` (360 beams, 4 m); `/clock` | 200 Hz; 10 Hz (simulated time) |
 | `mapper` | `/scan` | `/map` (occupancy grid, 5 cm cells, from `ihrs::algo`) | 2 Hz |
 | `path_planner astar` (also `prm`, `rrt`, `rrtstar`) | `/odom`, `/goal`, `/map` | `/path_astar` (`/path_prm`, …) | every 1 s and at each new goal |
 | `arbiter` | the four `/path_*`, `/goal` | `/path` (the chosen one), `/decision` (all scores) | 5 Hz |
 | `controller` | `/odom`, `/goal`, `/path` | `/cmd_vel_auto` | 50 Hz |
 | `mux` | `/cmd_vel_auto`, `/teleop` | `/cmd_vel` | 50 Hz |
-| `teleop` | the keyboard | `/teleop` | 20 Hz while driving |
+| `teleop` | the keyboard, `/clock` | `/teleop`; `/sim_speed` | 20 Hz while driving; at a key |
 | `planner` | `/odom` | `/goal` | at each waypoint |
 | `viewer` (needs SDL2) | `/odom`, `/goal`, `/map`, `/scan`, `/path_*`, `/decision` | | 60 Hz |
 
@@ -50,14 +50,43 @@ wanders; PRM and RRT* are the smoothest and usually win. Near a goal, all four a
 
 `mux` follows the keyboard while `teleop` keeps sending, and the controller otherwise. In
 `build/teleop`, press `t` to take control, `w`/`s`/`a`/`d` or the arrow keys to drive, space
-to stop, and `t` again to give control back.
+to stop, and `t` again to give control back. `p` pauses the simulator, `+` and `-` double or
+halve its speed (¼ to 4 times real time).
+
+## Simulated time
+
+The simulator publishes its time on `/clock`, and runs as fast as `/sim_speed` says. Every
+timeout is measured in simulated time: replanning every second, the paths' freshness, the
+mux's silence. So the robot drives the same at 4 times real time, and nothing times out
+while it is paused. From a terminal, when `teleop` has not set the speed yet:
+
+```bash
+ihrs topic pub /sim_speed 4 --as f64 --segment /robot_sim_speed --count 1   # 4 times as fast
+ihrs topic pub /sim_speed 0 --as f64 --segment /robot_sim_speed --count 1   # pause
+ihrs topic echo /clock --as f64x2                                           # time, speed
+```
+
+The viewer shows the time and the speed at the top right, `PAUSED` in red.
+
+## Record and replay
+
+```bash
+ihrs bag record runs/lap.bag --for 30    # while the robot runs: every topic
+ihrs bag info runs/lap.bag
+# stop the robot (Ctrl+C), then:
+./replay.sh runs/lap.bag --rate 2        # the viewer shows the run again, twice as fast
+```
+
+`replay.sh` passes its options to `ihrs bag play`: `--loop`, or `--topic /odom` to play only
+some topics. Played back, `/odom`, `/scan`, `/map`, the paths and the decisions reach the
+viewer as if the robot ran; nothing is computed again.
 
 ## Run it
 
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.8.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.9.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
