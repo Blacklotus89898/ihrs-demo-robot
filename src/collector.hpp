@@ -9,6 +9,7 @@
 #include "messages.hpp"
 
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -35,6 +36,22 @@ inline const char* step_name(Step s) {
     case Step::Stow: return "stow";
     }
     return "?";
+}
+
+/// The collector's state in one line, upper case, for viewer3d; "NO /COLLECTOR" before any.
+inline std::string collector_line(const std::optional<CollectorState>& s) {
+    if (!s) {
+        return "NO /COLLECTOR";
+    }
+    std::string line = "COLLECTOR: ";
+    for (const char* c = step_name(static_cast<Step>(s->state)); *c != '\0'; ++c) {
+        line += static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+    }
+    if (s->state != static_cast<int>(Step::Idle)) {
+        line += " ROCK " + std::to_string(s->target) + "  TRY " + std::to_string(s->tries);
+    }
+    return line + "  IN BIN " + std::to_string(s->collected) + "  GAVE UP " +
+           std::to_string(s->failed);
 }
 
 /// What the collector is doing at each step, in plain words, about rock `id`.

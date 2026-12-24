@@ -965,4 +965,18 @@ int main() {
         in.automatic = false;
         std::printf("collector ok\n");
     }
+
+    // The collector's line in viewer3d's panel.
+    {
+        CHECK(collector_line(std::nullopt) == "NO /COLLECTOR");
+        CollectorState idle{};
+        idle.collected = 2;
+        CHECK(collector_line(idle) == "COLLECTOR: IDLE  IN BIN 2  GAVE UP 0");
+        const CollectorState busy{3.0, static_cast<int>(Step::Lift), 4, 2, 1, 1, 0};
+        CHECK(collector_line(busy) == "COLLECTOR: LIFT ROCK 4  TRY 2  IN BIN 1  GAVE UP 1");
+        CollectorState odd{};
+        odd.state = 99; // not a step
+        CHECK(collector_line(odd).find("COLLECTOR: ?") == 0);
+        std::printf("collector line ok\n");
+    }
 }

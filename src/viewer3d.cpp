@@ -1,10 +1,13 @@
 // Shows the rover on the hills from above, twice: on the real terrain (left) and on the
 // terrain its lidar has seen so far (right). Both are shaded by height, with steep cells
 // hatched red and unseen ones grey, and carry every planner's path (the chosen one bold),
-// the rover and its trail. Below: the arbiter's decision, with what each path climbs.
+// the rover and its trail, and the loose rocks: the real ones (left, hollow once in the bin)
+// and those found (right), the collector's target ringed. Below: the arbiter's decision, with
+// what each path climbs, and what the collector is doing.
 // Usage: viewer3d [--map truth|sensors] [picture.bmp]
 //   --map: the terrain the planners use, marked above its pane (default sensors)
 //   picture.bmp: saves the last frame when it ends
+#include "collector.hpp"
 #include "font.hpp"
 #include "link.hpp"
 #include "messages.hpp"
@@ -21,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,7 +34,7 @@ public:
     static constexpr int kPane = 480;               // pixels: 16 x 16 m
     static constexpr int kGap = 10;                 // pixels between the panes
     static constexpr int kTitle = 30;               // pixels above the panes
-    static constexpr int kPanel = 230;              // pixels below them
+    static constexpr int kPanel = 256;              // pixels below them
     static constexpr int kWidth = 2 * kPane + kGap; // the window
     static constexpr int kHeight = kTitle + kPane + kPanel;
 
@@ -53,6 +57,12 @@ public:
           }, ihrs::ipc::Start::Latest),
           decision_in_(node, "/decision", [this](const Decision& d) { decision_ = d; },
                        ihrs::ipc::Start::Latest),
+          rocks_true_in_(node, "/rocks_true", [this](const Rocks& r) { on_true_rocks(r); },
+                         ihrs::ipc::Start::Latest),
+          rocks_in_(node, "/rocks", [this](const Rocks& r) { *found_ = r; },
+                    ihrs::ipc::Start::Latest),
+          collector_in_(node, "/collector", [this](const CollectorState& c) { collector_ = c; },
+                        ihrs::ipc::Start::Latest),
           paths_in_{{node, kPlannerTopics[kAStar], [this](const Path& p) { store(p); }},
                     {node, kPlannerTopics[kPrm], [this](const Path& p) { store(p); }},
                     {node, kPlannerTopics[kRrt], [this](const Path& p) { store(p); }},
@@ -140,6 +150,7 @@ private:
             index == current_ ? color(255, 190, 60) : color(200, 204, 215);
             disc(left, g.first, g.second, 0.18);
         }
+        draw_rocks(p, left);
         draw_paths(left);
         color(60, 130, 220);
         for (std::size_t i = 1; i < trail_.size(); ++i) {
@@ -156,6 +167,41 @@ private:
             const double oy = std::cos(robot_.theta) * side;
             line(left, robot_.x + ox, robot_.y + oy, robot_.x + ox + 0.4 * std::cos(robot_.theta),
                  robot_.y + oy + 0.4 * std::sin(robot_.theta));
+        }
+    }
+
+    /// Keeps each rock's last place on the ground, where it is shown once in the bin.
+    void on_true_rocks(const Rocks& r) {
+        *truth_rocks_ = r;
+        for (int k = 0; k < std::clamp(r.count, 0, kMaxRocks); ++k) {
+            if (r.rock[k].in_bin == 0) {
+                ground_[r.rock[k].id] = {r.rock[k].x, r.rock[k].y};
+            }
+        }
+    }
+
+    /// Left the real rocks (a ring where one was picked up), right those found; the
+    /// collector's target ringed in orange while it works.
+    void draw_rocks(int p, int left) const {
+        const Rocks& rocks = p == 0 ? *truth_rocks_ : *found_;
+        const bool busy = collector_ && collector_->state != static_cast<int>(Step::Idle);
+        for (int k = 0; k < std::clamp(rocks.count, 0, kMaxRocks); ++k) {
+            const RockInfo& r = rocks.rock[k];
+            const double radius = std::max(static_cast<double>(r.size) / 2, 0.15);
+            if (r.in_bin != 0) {
+                const auto at = ground_.find(r.id);
+                if (at != ground_.end()) {
+                    color(150, 156, 175);
+                    ring(left, at->second.first, at->second.second, radius);
+                }
+                continue;
+            }
+            p == 0 ? color(215, 218, 228) : color(225, 195, 120);
+            disc(left, r.x, r.y, radius);
+            if (busy && r.id == collector_->target) {
+                color(255, 190, 60);
+                ring(left, r.x, r.y, 0.3);
+            }
         }
     }
 
@@ -204,7 +250,11 @@ private:
         const int w = decision_.winner;
         color(230, 232, 240);
         text(x, top + 12, "DECISION", 3);
-        std::snprintf(buf, sizeof buf, "WAYPOINT %d", decision_.waypoint);
+        if (decision_.waypoint >= kDetourWaypoint) {
+            std::snprintf(buf, sizeof buf, "DETOUR");
+        } else {
+            std::snprintf(buf, sizeof buf, "WAYPOINT %d", decision_.waypoint);
+        }
         color(150, 156, 175);
         text(x + 170, top + 18, buf);
         if (w >= 0 && w < kPlanners) {
@@ -283,6 +333,11 @@ private:
         swatch(rx + 80, cell_pixel(1.5F, 0, 0, 0), "HIGH");
         swatch(rx + 170, cell_pixel(0, kCellBlocked, 0, 0), "TOO STEEP");
         swatch(rx + 320, kUnknownPixel, "UNSEEN");
+
+        // What the collector is doing.
+        const bool busy = collector_ && collector_->state != static_cast<int>(Step::Idle);
+        busy ? color(255, 190, 60) : color(150, 156, 175);
+        text(x, top + 222, collector_line(collector_).c_str());
     }
 
     /// Text at a pixel position, in `scale`-sized pixels.
@@ -333,6 +388,15 @@ private:
             line(left, x - half, y + dy, x + half, y + dy);
         }
     }
+    void ring(int left, double x, double y, double radius) const {
+        constexpr int kSides = 24;
+        for (int k = 0; k < kSides; ++k) {
+            const double a = 2 * std::numbers::pi * k / kSides;
+            const double b = 2 * std::numbers::pi * (k + 1) / kSides;
+            line(left, x + radius * std::cos(a), y + radius * std::sin(a),
+                 x + radius * std::cos(b), y + radius * std::sin(b));
+        }
+    }
 
     ihrs::core::Executor& exec_;
     SDL_Renderer* renderer_;
@@ -348,6 +412,10 @@ private:
     std::chrono::steady_clock::time_point last_clock_;
     Decision decision_{};
     Path paths_[kPlanners]{};
+    std::unique_ptr<Rocks> truth_rocks_ = std::make_unique<Rocks>(); // 2 kB each
+    std::unique_ptr<Rocks> found_ = std::make_unique<Rocks>();
+    std::map<int, std::pair<double, double>> ground_; // each real rock's last place on the ground
+    std::optional<CollectorState> collector_;
     Input<Odom> odom_;
     Input<Pose3d> pose_;
     Input<Goal> goal_;
@@ -355,6 +423,9 @@ private:
     Input<Elevation> seen_in_;
     Input<SimClock> clock_in_;
     Input<Decision> decision_in_;
+    Input<Rocks> rocks_true_in_;
+    Input<Rocks> rocks_in_;
+    Input<CollectorState> collector_in_;
     Input<Path> paths_in_[kPlanners];
 };
 
