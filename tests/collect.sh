@@ -5,8 +5,9 @@
 # them). Then, with the truth, a plain `collector` and `/collect -1` (the nearest rock) must
 # put a second one in within 90 more. Throughout, the rover never tilts 30 degrees; at the end
 # all programs exit cleanly and leave no segment behind.
-# CI runs it with the truth only: with the lidar about 1 run in 10 drops the rock beside the
-# bin, and right after a pickup the lidar still lists the rock taken (BOTH=1 tries the second).
+# CI runs it with the truth only: with the lidar about 1 run in 5 fails (grips that miss 3
+# times, a rock dropped beside the bin, rocks the lidar loses track of). BOTH=1 tries the second
+# pickup with the lidar too.
 # Usage: collect.sh <folder with the programs> truth|sensors
 # SPEED=1 runs in real time (for slow builds such as sanitizers); LOGS=<folder> keeps the logs.
 set -euo pipefail
@@ -69,20 +70,25 @@ wait_for_bin() {
 
 wait_for_bin 1 "$([ "$rocks" == truth ] && echo 0)" collector_auto
 if [ "$rocks" == truth ] || [ -n "${BOTH:-}" ]; then # BOTH=1: the second in sensors too
-    # Let it finish (fold the arm, count the rock: rock_detector forgets it then) and stop it.
+    # Let it count the rock (rock_detector forgets it then), and stop it before the next pickup
+    # gets far: --auto goes on at once, so it is hardly ever seen idle.
     for _ in $(seq 1 100); do
-        read -r _ state _ _ count _ <<<"$("$ihrs" topic echo /collector --as f64,i32x6 --count 1 |
+        read -r _ _ _ _ count _ <<<"$("$ihrs" topic echo /collector --as f64,i32x6 --count 1 |
             tail -1)"
-        [ "$state" == 0 ] && [ "$count" -ge 1 ] && break
+        [ "$count" -ge 1 ] && break
         sleep 0.1
     done
     kill -INT "$collector"
     wait "$collector" || { echo "collector --auto: exit $?"; exit 1; }
-    # With the lidar, a new collector knows only /rocks: rock_detector must have forgotten the
-    # rock first (at x4 it can lag a second behind).
+    # With the lidar, a new collector knows only /rocks: it must no longer list the rock taken
+    # (rock_detector can lag behind at x4).
     if [ "$rocks" == sensors ]; then
         for _ in $(seq 1 50); do
-            grep -q "forgetting rock" "$logs/rock_detector_--source.log" && break
+            taken="$(grep -o "forgetting rock [0-9]*" "$logs/rock_detector_--source.log" |
+                head -1 | cut -d' ' -f3 || true)" # none yet: grep fails
+            [ -n "$taken" ] && ! "$ihrs" topic echo /rocks --as f64,i32,i32x97 --count 1 |
+                tail -1 | awk -v id="$taken" '{ for (k = 0; k < $2; ++k)
+                    if ($(3 + 6 * k) == id) exit 0; exit 1 }' && break
             sleep 0.1
         done
     fi

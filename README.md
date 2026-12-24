@@ -232,7 +232,9 @@ they are `/rocks_true` minus those in the bin. From the sensors, the rover has t
   points standing 2 cm above it, less than 16 cm apart, are a rock, placed at their mean
   (within 5 cm of its true centre). Steep ground and the edges of boulders are not judged.
 - Lidar rays passing through a rock's place, in 3 turns with no sighting between, forget it:
-  it was picked up.
+  it was picked up. As the lidar ignores its first metre, a rock taken from beside the rover
+  cannot be seen gone that way: the detector also reads `/collector` and forgets the rock the
+  collector was after as soon as its count rises.
 - `elevation_mapper` leaves out points within 1 m of the lidar: rocks carried in the gripper or
   the bin would otherwise leave marks along the track.
 
@@ -251,8 +253,9 @@ route ahead, then goes back to the route. For each rock it:
 2. Sends that place on `/detour`. `planner` makes it the goal (waypoint 1000 and up) and the
    route waits; `controller` holds still within 0.15 m of a goal.
 3. Once the rover has stopped with the rock 0.42 to 0.6 m away and within 30 degrees of
-   straight ahead, works the arm through `/arm_auto` (the mux passes it on): over the rock,
-   down, grip, lift, over the deck, over the bin, open, fold. If the rover passes within reach
+   straight ahead, works the arm through `/arm_auto` (the mux passes it on): over the rock
+   (2 cm past its place, away from the rover: fingers closing behind a rock's centre push it
+   away, and the lidar, seeing its near face, places it up to 3 cm short), down, grip, lift, over the deck, over the bin, open, fold. If the rover passes within reach
    it holds there; if it stops too far, a short detour towards the rock brings it closer, and
    if it stops facing away or too close, it backs off to 1.1 m and comes in straight again.
 4. Checks the grip after the lift (fingers apart and both pads pressing). A failed try, or a
@@ -266,10 +269,10 @@ simulated seconds without one and goes back to the route.
 
 `/collector` says what it is doing (step, target, try, collected, given up), and each step is
 printed (`collector: lifting rock 3 (try 2)`). A `/collect` sent before the collector has heard
-the rover, its arm and the rocks waits for them. With rocks from the truth it collects all six
-in about 4 minutes; from the lidar, a few grips fail and some rocks take several tries, about 1
-in 10 drops beside the bin, and right after a pickup the lidar still lists the rock taken until
-the rover has driven away (so `/collect -1` then may go back for it).
+the rover, its arm and the rocks waits for them; `/collect -1` skips the rocks it has already
+collected. With rocks from the truth it collects all six in about 4 minutes. From the lidar, in
+10 runs of `tests/collect.sh`, the first pickup worked 9 times and both 8 times: the rest were
+grips that missed 3 times, a rock dropped beside the bin, or rocks the lidar lost track of.
 
 `viewer3d` shows the real rocks on the left (a ring where one was picked up), those found on
 the right with the collector's target ringed in orange, and what the collector is doing under
@@ -308,8 +311,8 @@ rover drive itself around the ridge to (6, 0), once on the real map and once on 
 saw, never tilting 30 degrees, with `viewer3d` running offscreen, and collects two rocks
 through every program: one with `collector --auto`, one on `/collect -1`. Slow builds
 (sanitizers) can run these in real time: `SPEED=1 tests/drive3d_route.sh <build folder> sensors`,
-`SPEED=1 tests/collect.sh <build folder> truth`. `tests/collect.sh build sensors` tries the
-first pickup with the rocks from the lidar; CI leaves it out, as it fails about 1 run in 10.
+`SPEED=1 tests/collect.sh <build folder> truth`. `BOTH=1 tests/collect.sh build sensors` tries
+both pickups with the rocks from the lidar; CI leaves it out, as it fails about 1 run in 5.
 
 What building this showed about InHouseROS: [docs/findings.md](docs/findings.md).
 
