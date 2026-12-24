@@ -803,6 +803,16 @@ int main() {
         CHECK(out.detour && out.detour->active == 0);
         CHECK(out.say.find("in the bin") != std::string::npos);
 
+        // /collect -1 right after: not rock 5 again, though /rocks may still list it.
+        {
+            Collector after = c;
+            in.rocks = rocks_at({{5, in.odom.x + 0.5, in.odom.y}, {4, 3, 0}});
+            when(29).request = -1;
+            after.step(in);
+            CHECK(after.state(29).target == 4);
+            in.request.reset();
+        }
+
         // Squeezing nothing: a retry from a new approach; after 3 tries it gives up.
         in.rocks = rocks_at({{4, 3, 0}});
         in.arm = ArmState{};

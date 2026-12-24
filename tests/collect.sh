@@ -78,6 +78,14 @@ if [ "$rocks" == truth ] || [ -n "${BOTH:-}" ]; then # BOTH=1: the second in sen
     done
     kill -INT "$collector"
     wait "$collector" || { echo "collector --auto: exit $?"; exit 1; }
+    # With the lidar, a new collector knows only /rocks: rock_detector must have forgotten the
+    # rock first (at x4 it can lag a second behind).
+    if [ "$rocks" == sensors ]; then
+        for _ in $(seq 1 50); do
+            grep -q "forgetting rock" "$logs/rock_detector_--source.log" && break
+            sleep 0.1
+        done
+    fi
     "$bin/collector" >"$logs/collector.log" 2>&1 &
     collector=$!
     "$ihrs" topic pub /collect -1 --as f64 --segment /robot_collect --count 1 >/dev/null
