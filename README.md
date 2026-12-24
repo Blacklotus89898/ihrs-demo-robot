@@ -253,8 +253,8 @@ route ahead, then goes back to the route. For each rock it:
 3. Once the rover has stopped with the rock 0.42 to 0.6 m away and within 30 degrees of
    straight ahead, works the arm through `/arm_auto` (the mux passes it on): over the rock,
    down, grip, lift, over the deck, over the bin, open, fold. If the rover passes within reach
-   it holds there; if it stops facing away or too far, a short detour towards the rock turns
-   it round or brings it closer.
+   it holds there; if it stops too far, a short detour towards the rock brings it closer, and
+   if it stops facing away or too close, it backs off to 1.1 m and comes in straight again.
 4. Checks the grip after the lift (fingers apart and both pads pressing). A failed try, or a
    place not reached within 60 s, or 10 s tilted over 15 degrees, starts again from a fresh
    approach, up to 3 tries.

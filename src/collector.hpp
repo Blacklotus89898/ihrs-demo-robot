@@ -154,7 +154,7 @@ public:
     static constexpr double kNear = 0.42;         // m: closer, the arm cannot reach down
     static constexpr double kFar = 0.6;           // m: further, a heavy rock slips
     static constexpr double kStill = 0.02;        // m/s, and rad/s x 2.5: stopped
-    static constexpr double kTurnStep = 0.2;      // m towards the rock, to face it or near it
+    static constexpr double kTurnStep = 0.2;      // m towards the rock, to come within reach
     static constexpr int kMaxTurns = 3;           // per try
 
     CollectorOutput step(const CollectorInput& in) {
@@ -401,8 +401,10 @@ private:
             }
             const auto local = to_rover_frame(in.pose, place_[0], place_[1], place_[2]);
             const bool facing = std::abs(std::atan2(local[1], local[0])) <= kAhead;
-            if (facing && to_rock < kNear) {
-                // Too close to reach down: back off and come in straight again.
+            if (!facing || to_rock < kNear) {
+                // Facing away, or too close to reach down: back off and come in straight
+                // again (a short turn towards it would not do: the controller holds within
+                // kHoldDistance, so the rover would hardly move).
                 if (turns_ >= kMaxTurns) {
                     fail(in, "could not line up with it");
                     break;
@@ -414,9 +416,8 @@ private:
                 say("backing off from rock " + std::to_string(target_));
                 break;
             }
-            if (!facing || to_rock > kFar) {
-                // Not facing it, or too far: a short detour towards it, which the rover turns
-                // to first.
+            if (to_rock > kFar) {
+                // Facing it but too far: a short detour towards it.
                 if (turns_ >= kMaxTurns) {
                     fail(in, "could not line up with it");
                     break;
@@ -429,8 +430,7 @@ private:
                 detour_ = {in.odom.x + kTurnStep * dx / d, in.odom.y + kTurnStep * dy / d,
                            ++detours_, 1};
                 out_.detour = detour_;
-                say((facing ? "moving closer to rock " : "turning to face rock ") +
-                    std::to_string(target_));
+                say("moving closer to rock " + std::to_string(target_));
                 break;
             }
             const auto above = over_rock(in.pose, kAbove, kMaxOpening);
