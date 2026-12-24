@@ -272,10 +272,10 @@ in 10 drops beside the bin, and right after a pickup the lidar still lists the r
 the rover has driven away (so `/collect -1` then may go back for it).
 
 `viewer3d` shows the real rocks on the left (a ring where one was picked up), those found on
-the right, the collector's target ringed in orange, and what the collector is doing under the
-decision:
+the right with the collector's target ringed in orange, and what the collector is doing under
+the decision:
 
-![viewer3d during a pickup: rock 0 in the bin, rock 1 ringed, the short detour to it](docs/viewer3d-collect.png)
+![viewer3d during a pickup: rock 0 in the bin, rock 1 lifted onto the deck and ringed on the right](docs/viewer3d-collect.png)
 
 ## Run it
 

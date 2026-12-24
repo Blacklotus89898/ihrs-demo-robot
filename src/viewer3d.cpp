@@ -2,7 +2,7 @@
 // terrain its lidar has seen so far (right). Both are shaded by height, with steep cells
 // hatched red and unseen ones grey, and carry every planner's path (the chosen one bold),
 // the rover and its trail, and the loose rocks: the real ones (left, hollow once in the bin)
-// and those found (right), the collector's target ringed. Below: the arbiter's decision, with
+// and those found (right, the collector's target ringed). Below: the arbiter's decision, with
 // what each path climbs, and what the collector is doing.
 // Usage: viewer3d [--map truth|sensors] [picture.bmp]
 //   --map: the terrain the planners use, marked above its pane (default sensors)
@@ -180,8 +180,8 @@ private:
         }
     }
 
-    /// Left the real rocks (a ring where one was picked up), right those found; the
-    /// collector's target ringed in orange while it works.
+    /// Left the real rocks (a ring where one was picked up), right those found, with the
+    /// collector's target ringed in orange while it works: the lidar numbers rocks its own way.
     void draw_rocks(int p, int left) const {
         const Rocks& rocks = p == 0 ? *truth_rocks_ : *found_;
         const bool busy = collector_ && collector_->state != static_cast<int>(Step::Idle);
@@ -198,7 +198,7 @@ private:
             }
             p == 0 ? color(215, 218, 228) : color(225, 195, 120);
             disc(left, r.x, r.y, radius);
-            if (busy && r.id == collector_->target) {
+            if (p == 1 && busy && r.id == collector_->target) { // its ids are /rocks's
                 color(255, 190, 60);
                 ring(left, r.x, r.y, 0.3);
             }
