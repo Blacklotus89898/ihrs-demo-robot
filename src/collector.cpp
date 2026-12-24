@@ -17,14 +17,27 @@ class CollectorNode : public ihrs::core::Node {
 public:
     CollectorNode(ihrs::core::NodeHandle node, bool automatic)
         : arm_(node, "/arm_auto"), detour_(node, "/detour"), state_(node, "/collector"),
-          pose_(node, "/pose3d", [this](const Pose3d& p) { in_->pose = p; }),
+          pose_(node, "/pose3d", [this](const Pose3d& p) {
+              in_->pose = p;
+              heard_pose_ = true;
+          }),
           odom_(node, "/odom",
                 [this](const Odom& o) {
                     in_->odom = o;
                     in_->time = o.time;
+                    heard_odom_ = true;
                 }),
-          arm_state_(node, "/arm_state", [this](const ArmState& a) { in_->arm = a; }),
-          rocks_(node, "/rocks", [this](const Rocks& r) { in_->rocks = r; }),
+          arm_state_(node, "/arm_state", [this](const ArmState& a) {
+                         in_->arm = a;
+                         heard_arm_ = true;
+                     }),
+          // Latest: a /collect sent right after start finds the rocks already known.
+          rocks_(node, "/rocks",
+                 [this](const Rocks& r) {
+                     in_->rocks = r;
+                     heard_rocks_ = true;
+                 },
+                 ihrs::ipc::Start::Latest),
           goal_(node, "/goal",
                 [this](const Goal& g) {
                     if (g.waypoint < kDetourWaypoint) {
@@ -51,6 +64,18 @@ public:
     }
 
     void on_update(double) override {
+        // Until the rover, its arm and the rocks are known, a /collect waits.
+        if (!heard_pose_ || !heard_odom_ || !heard_arm_ || !heard_rocks_) {
+            if (in_->request && !said_waiting_) {
+                std::printf("waiting for%s%s%s%s before /collect\n", heard_pose_ ? "" : " /pose3d",
+                            heard_odom_ ? "" : " /odom", heard_arm_ ? "" : " /arm_state",
+                            heard_rocks_ ? "" : " /rocks");
+                std::fflush(stdout);
+                said_waiting_ = true;
+            }
+            state_.publish(collector_.state(in_->time));
+            return;
+        }
         const CollectorOutput out = collector_.step(*in_);
         in_->request.reset();
         if (!out.say.empty()) {
@@ -70,6 +95,11 @@ public:
 private:
     Collector collector_;
     Detour last_detour_{};
+    bool heard_pose_ = false;
+    bool heard_odom_ = false;
+    bool heard_arm_ = false;
+    bool heard_rocks_ = false;
+    bool said_waiting_ = false;
     std::optional<Terrain> terrain_;
     std::unique_ptr<CollectorInput> in_ = std::make_unique<CollectorInput>(); // /rocks: 2 kB
     Output<ArmCommand> arm_;

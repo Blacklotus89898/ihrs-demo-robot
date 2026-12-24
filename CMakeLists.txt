@@ -83,4 +83,7 @@ if(TARGET sim3d)
     add_test(NAME drive3d_route_${map}
              COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d_route.sh $<TARGET_FILE_DIR:sim3d> ${map})
   endforeach()
+  # Two whole pickups; with the truth only (tests/collect.sh says why).
+  add_test(NAME collect_truth
+           COMMAND ${PROJECT_SOURCE_DIR}/tests/collect.sh $<TARGET_FILE_DIR:sim3d> truth)
 endif()
