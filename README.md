@@ -153,6 +153,7 @@ The ridge at x = 3 is too steep to climb: drive straight at it and the rover fli
 ./run3d.sh                 # plans on what its lidar has seen (MAP=sensors, the default)
 MAP=truth VIEW=1 ./run3d.sh   # plans on the real heights, with the 3D window
 AUTO=1 ./run3d.sh          # also collects the rocks near the route (see Collecting rocks)
+ROCKS=truth ./run3d.sh     # knows the rocks from the simulator, not its lidar (default: as MAP)
 ```
 
 The route runs (0, 0) → (6, 0) → (6, 5) → (0, 5). The ridge cuts the first leg, so the
@@ -264,8 +265,17 @@ usually ends in a retry. If `collector` stops mid-pickup, `planner` drops its de
 simulated seconds without one and goes back to the route.
 
 `/collector` says what it is doing (step, target, try, collected, given up), and each step is
-printed (`collector: lifting rock 3 (try 2)`). With rocks from the truth it collects all six in
-about 4 minutes; from the lidar, a few grips fail and some rocks take several tries.
+printed (`collector: lifting rock 3 (try 2)`). A `/collect` sent before the collector has heard
+the rover, its arm and the rocks waits for them. With rocks from the truth it collects all six
+in about 4 minutes; from the lidar, a few grips fail and some rocks take several tries, about 1
+in 10 drops beside the bin, and right after a pickup the lidar still lists the rock taken until
+the rover has driven away (so `/collect -1` then may go back for it).
+
+`viewer3d` shows the real rocks on the left (a ring where one was picked up), those found on
+the right with the collector's target ringed in orange, and what the collector is doing under
+the decision:
+
+![viewer3d during a pickup: rock 0 in the bin, rock 1 lifted onto the deck and ringed on the right](docs/viewer3d-collect.png)
 
 ## Run it
 
@@ -295,8 +305,11 @@ pillar, drives a lap while the arbiter, the controller, the mux and the simulato
 with `kill -9` and restarted, and drives with `teleop` through a pipe. With MuJoCo, it also
 drives `sim3d` and checks its topics, its stop without commands and its pause, then lets the
 rover drive itself around the ridge to (6, 0), once on the real map and once on what its lidar
-saw, never tilting 30 degrees, with `viewer3d` running offscreen. Slow builds (sanitizers) can run it in real time:
-`SPEED=1 tests/drive3d_route.sh <build folder> sensors`.
+saw, never tilting 30 degrees, with `viewer3d` running offscreen, and collects two rocks
+through every program: one with `collector --auto`, one on `/collect -1`. Slow builds
+(sanitizers) can run these in real time: `SPEED=1 tests/drive3d_route.sh <build folder> sensors`,
+`SPEED=1 tests/collect.sh <build folder> truth`. `tests/collect.sh build sensors` tries the
+first pickup with the rocks from the lidar; CI leaves it out, as it fails about 1 run in 10.
 
 What building this showed about InHouseROS: [docs/findings.md](docs/findings.md).
 

@@ -9,6 +9,7 @@
 #include "messages.hpp"
 
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -35,6 +36,22 @@ inline const char* step_name(Step s) {
     case Step::Stow: return "stow";
     }
     return "?";
+}
+
+/// The collector's state in one line, upper case, for viewer3d; "NO /COLLECTOR" before any.
+inline std::string collector_line(const std::optional<CollectorState>& s) {
+    if (!s) {
+        return "NO /COLLECTOR";
+    }
+    std::string line = "COLLECTOR: ";
+    for (const char* c = step_name(static_cast<Step>(s->state)); *c != '\0'; ++c) {
+        line += static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+    }
+    if (s->state != static_cast<int>(Step::Idle)) {
+        line += " ROCK " + std::to_string(s->target) + "  TRY " + std::to_string(s->tries);
+    }
+    return line + "  IN BIN " + std::to_string(s->collected) + "  GAVE UP " +
+           std::to_string(s->failed);
 }
 
 /// What the collector is doing at each step, in plain words, about rock `id`.
@@ -384,6 +401,19 @@ private:
             }
             const auto local = to_rover_frame(in.pose, place_[0], place_[1], place_[2]);
             const bool facing = std::abs(std::atan2(local[1], local[0])) <= kAhead;
+            if (facing && to_rock < kNear) {
+                // Too close to reach down: back off and come in straight again.
+                if (turns_ >= kMaxTurns) {
+                    fail(in, "could not line up with it");
+                    break;
+                }
+                ++turns_;
+                lead_in_ = true;
+                since_ = in.time; // a fresh 60 s to get there
+                detour_to(kLeadIn);
+                say("backing off from rock " + std::to_string(target_));
+                break;
+            }
             if (!facing || to_rock > kFar) {
                 // Not facing it, or too far: a short detour towards it, which the rover turns
                 // to first.
