@@ -156,6 +156,9 @@ public:
     static constexpr double kStill = 0.02;        // m/s, and rad/s x 2.5: stopped
     static constexpr double kTurnStep = 0.2;      // m towards the rock, to come within reach
     static constexpr int kMaxTurns = 3;           // per try
+    // m beyond the place, away from the rover: fingers 1 cm or more short of the centre push
+    // the rock away, 4.5 cm past it still grip, and the lidar's place leans 3 cm towards it.
+    static constexpr double kAimBeyond = 0.02;
 
     CollectorOutput step(const CollectorInput& in) {
         out_ = {};
@@ -316,10 +319,13 @@ private:
         }
     }
 
-    /// The arm over the rock's place, `up` above its centre, in the rover's frame now.
+    /// The arm over the rock's place, `up` above its centre, in the rover's frame now: kAimBeyond
+    /// further out than the place, as fingers closing behind the centre push the rock away.
     std::optional<ArmCommand> over_rock(const Pose3d& pose, double up, double opening) const {
         const auto local = to_rover_frame(pose, place_[0], place_[1], place_[2]);
-        return arm_reach(local[0], local[1], local[2] + up, std::numbers::pi / 2, 0, opening);
+        const double out = std::max(std::hypot(local[0], local[1]), 1e-6);
+        return arm_reach(local[0] * (1 + kAimBeyond / out), local[1] * (1 + kAimBeyond / out),
+                         local[2] + up, std::numbers::pi / 2, 0, opening);
     }
 
     void fail(const CollectorInput& in, std::string why) {

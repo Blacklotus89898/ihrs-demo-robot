@@ -17,9 +17,10 @@
 
 namespace {
 
-/// Rock k put 0.5 m ahead of the rover and collected; `off` shifts the place the collector is
-/// told, sideways, as the lidar's place can be. Returns the collector's final state.
-CollectorState collect(int k, double off) {
+/// Rock k put 0.5 m ahead of the rover and collected; `near` and `side` shift the place the
+/// collector is told, towards the rover and sideways, as the lidar's place can be (it sees the
+/// near face, so its place leans towards the rover). Returns the collector's final state.
+CollectorState collect(int k, double near, double side) {
     World3d world;
     for (int s = 0; s < 200; ++s) { // the rover settles
         world.step();
@@ -38,7 +39,8 @@ CollectorState collect(int k, double off) {
         in->odom = world.odom();
         in->arm = world.arm_state();
         in->rocks = world.rocks();
-        in->rocks.rock[k].y += static_cast<float>(off);
+        in->rocks.rock[k].x -= static_cast<float>(near); // the rover faces +x
+        in->rocks.rock[k].y += static_cast<float>(side);
         const CollectorOutput out = collector.step(*in);
         in->request.reset();
         if (!out.say.empty()) {
@@ -54,8 +56,9 @@ CollectorState collect(int k, double off) {
     }
     const CollectorState st = collector.state(world.time());
     const int in_bin = world.rocks().rock[k].in_bin;
-    std::printf("rock %d (told %.2f m off): collected %d, failed %d, tries %d, in bin %d\n", k,
-                off, st.collected, st.failed, st.tries, in_bin);
+    std::printf("rock %d (told %.2f m near, %.2f m aside): collected %d, failed %d, tries %d, "
+                "in bin %d\n",
+                k, near, side, st.collected, st.failed, st.tries, in_bin);
     CHECK(in_bin == 1);
     return st;
 }
@@ -64,8 +67,12 @@ CollectorState collect(int k, double off) {
 
 int main() {
     for (const int k : {0, 2, 3}) { // 8, 6 and 12 cm
-        CHECK(collect(k, 0).collected == 1);
+        CHECK(collect(k, 0, 0).collected == 1);
     }
-    CHECK(collect(0, 0.03).collected == 1);
+    CHECK(collect(0, 0, 0.03).collected == 1);
+    // Told 3 cm too near: the fingers would close behind its centre and push it away.
+    for (const int k : {0, 2}) {
+        CHECK(collect(k, 0.03, 0).collected == 1);
+    }
     std::printf("collect sim ok\n");
 }

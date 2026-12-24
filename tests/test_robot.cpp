@@ -765,11 +765,11 @@ int main() {
         CHECK(c.state(4.9).state == static_cast<int>(Step::Approach));
         in.odom.speed = 0;
 
-        // Stopped: reach above it, open.
+        // Stopped: reach above it (aiming kAimBeyond past its place), open.
         out = c.step(when(5));
         CHECK(c.state(5).state == static_cast<int>(Step::Above) && out.arm);
-        const auto above = arm_reach(0.55, 0, 0.04 - kBody + 0.10, std::numbers::pi / 2, 0,
-                                     kMaxOpening);
+        const auto above = arm_reach(0.55 + Collector::kAimBeyond, 0, 0.04 - kBody + 0.10,
+                                     std::numbers::pi / 2, 0, kMaxOpening);
         for (int k = 0; k < 5; ++k) {
             CHECK(std::abs(out.arm->joint[k] - above->joint[k]) < 1e-6);
         }
