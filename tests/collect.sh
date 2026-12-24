@@ -69,6 +69,13 @@ wait_for_bin() {
 
 wait_for_bin 1 "$([ "$rocks" == truth ] && echo 0)" collector_auto
 if [ "$rocks" == truth ] || [ -n "${BOTH:-}" ]; then # BOTH=1: the second in sensors too
+    # Let it finish (fold the arm, count the rock: rock_detector forgets it then) and stop it.
+    for _ in $(seq 1 100); do
+        read -r _ state _ _ count _ <<<"$("$ihrs" topic echo /collector --as f64,i32x6 --count 1 |
+            tail -1)"
+        [ "$state" == 0 ] && [ "$count" -ge 1 ] && break
+        sleep 0.1
+    done
     kill -INT "$collector"
     wait "$collector" || { echo "collector --auto: exit $?"; exit 1; }
     "$bin/collector" >"$logs/collector.log" 2>&1 &

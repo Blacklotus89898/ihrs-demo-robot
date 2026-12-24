@@ -652,6 +652,39 @@ int main() {
         scan_near(*scan, moved[1], moved);
         tracker.on_points(*scan);
         CHECK(id_near(tracker.rocks(8), moved[1].x, moved[1].y) == 6);
+
+        // Rock 4 collected: forgotten at once (the lidar ignores the first metre, so its place
+        // cannot be seen bare from beside it), and not found again there.
+        const int before = tracker.rocks(9).count;
+        tracker.forget(99); // no such rock
+        CHECK(tracker.rocks(9).count == before);
+        tracker.forget(ids[4]);
+        r = tracker.rocks(9);
+        CHECK(r.count == before - 1 && id_near(r, six[4].x, six[4].y) < 0);
+        scan_near(*scan, six[4], moved); // its points again, or its mark in the map
+        tracker.on_points(*scan);
+        tracker.on_points(*scan);
+        tracker.on_points(*scan);
+        CHECK(id_near(tracker.rocks(10), six[4].x, six[4].y) < 0);
+    }
+    {
+        // When the collector's count rises (as it goes idle, target -1), the rock it was
+        // after is collected.
+        CollectedWatch watch;
+        const auto report = [](int target, int collected) {
+            CollectorState c{};
+            c.target = target;
+            c.collected = collected;
+            return c;
+        };
+        CHECK(!watch.update(report(2, 3)));  // the first message: only noted
+        CHECK(!watch.update(report(2, 3)));  // busy, no change
+        CHECK(watch.update(report(-1, 4)) == 2);
+        CHECK(!watch.update(report(-1, 4))); // idle, no change
+        CHECK(!watch.update(report(-1, 0))); // a collector restarted
+        CHECK(!watch.update(report(-1, 1))); // a rise with no target seen since: nothing known
+        CHECK(!watch.update(report(5, 1)));
+        CHECK(watch.update(report(-1, 2)) == 5);
     }
     {
         // More rocks than a message holds: the first kMaxRocks by id.

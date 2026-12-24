@@ -14,6 +14,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 /// A rock stands 3 cm above the ground around it, 0.2 to 0.4 m away; it is at most 30 cm
@@ -47,6 +48,29 @@ inline Rocks rocks_from_truth(const Rocks& truth) {
 /// most). A candidate judged 3 times without that is dropped. Rays passing through a
 /// rock's place in 3 turns, with no sighting between, forget it, and its place is then
 /// ignored: the height map never lowers a cell, so the rock's mark stays there.
+/// Watches /collector for the rock it has just put in the bin: its count rises as it goes idle
+/// (target -1 by then), so the target is the last one seen while busy. A count going down is a
+/// restarted collector, not a rock.
+class CollectedWatch {
+public:
+    std::optional<int> update(const CollectorState& s) {
+        const bool rose = count_ >= 0 && s.collected > count_;
+        if (s.collected < count_) {
+            target_ = -1; // a new collector: what the old one was after says nothing
+        }
+        count_ = s.collected;
+        const int taken = target_;
+        if (s.target >= 0) {
+            target_ = s.target;
+        }
+        return rose && taken >= 0 ? std::optional<int>(taken) : std::nullopt;
+    }
+
+private:
+    int count_ = -1;  // none seen yet
+    int target_ = -1; // the last rock it was after
+};
+
 class RockTracker {
 public:
     static constexpr double kMatch = 0.2;       // m: a seed this close is the same rock
@@ -98,6 +122,18 @@ public:
         std::erase_if(tracked_, [](const Tracked& t) {
             return t.id >= 0 ? t.bare_scans >= kForgetScans : t.looks >= kMaxLooks;
         });
+    }
+
+    /// Forgets a confirmed rock now, and ignores its place from then on: the collector took it
+    /// (rays cannot show its place bare from beside it, within kOwnLoadRange). An unknown id
+    /// does nothing.
+    void forget(int id) {
+        for (const Tracked& t : tracked_) {
+            if (t.id == id) {
+                gone_.push_back({t.x, t.y});
+            }
+        }
+        std::erase_if(tracked_, [id](const Tracked& t) { return t.id == id; });
     }
 
     /// The rocks confirmed and not forgotten, by id; at most kMaxRocks.

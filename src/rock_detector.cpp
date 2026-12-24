@@ -1,6 +1,7 @@
 // Says where the loose rocks are: from the simulator's truth (/rocks_true, minus those in the
-// bin) or from the lidar (/elevation and /points, see RockTracker). Publishes /rocks, and prints
-// each rock it finds and each it forgets.
+// bin) or from the lidar (/elevation and /points, see RockTracker; and /collector, to forget a
+// rock as soon as it is collected). Publishes /rocks, and prints each rock it finds and each it
+// forgets.
 // Usage: rock_detector --source truth|sensors
 #include "link.hpp"
 #include "rock_detection.hpp"
@@ -64,9 +65,18 @@ public:
                        *latest_ = e;
                    },
                    ihrs::ipc::Start::Latest),
-          points_(node, "/points", [this](const Points& p) {
-              tracker_.on_points(p);
-              time_ = p.time;
+          points_(node, "/points",
+                  [this](const Points& p) {
+                      tracker_.on_points(p);
+                      time_ = p.time;
+                  }),
+          collector_(node, "/collector", [this](const CollectorState& c) {
+              if (const auto id = watch_.update(c)) {
+                  std::printf("rock_detector: forgetting rock %d: collected\n", *id);
+                  std::fflush(stdout);
+                  tracker_.forget(*id);
+                  pending_ = true; // publish without it at once
+              }
           }) {}
 
     // Not in the callback: the ground level of a whole map takes some ms; only the newest
@@ -87,10 +97,12 @@ private:
     RockLog log_;
     bool pending_ = false;
     double time_ = 0;
+    CollectedWatch watch_;
     std::unique_ptr<Elevation> latest_ = std::make_unique<Elevation>(); // 100 kB
     Output<Rocks> out_;
     Input<Elevation> heights_;
     Input<Points> points_;
+    Input<CollectorState> collector_;
 };
 
 int main(int argc, char** argv) {
