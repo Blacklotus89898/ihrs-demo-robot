@@ -652,6 +652,39 @@ int main() {
         scan_near(*scan, moved[1], moved);
         tracker.on_points(*scan);
         CHECK(id_near(tracker.rocks(8), moved[1].x, moved[1].y) == 6);
+
+        // Rock 4 collected: forgotten at once (the lidar ignores the first metre, so its place
+        // cannot be seen bare from beside it), and not found again there.
+        const int before = tracker.rocks(9).count;
+        tracker.forget(99); // no such rock
+        CHECK(tracker.rocks(9).count == before);
+        tracker.forget(ids[4]);
+        r = tracker.rocks(9);
+        CHECK(r.count == before - 1 && id_near(r, six[4].x, six[4].y) < 0);
+        scan_near(*scan, six[4], moved); // its points again, or its mark in the map
+        tracker.on_points(*scan);
+        tracker.on_points(*scan);
+        tracker.on_points(*scan);
+        CHECK(id_near(tracker.rocks(10), six[4].x, six[4].y) < 0);
+    }
+    {
+        // When the collector's count rises (as it goes idle, target -1), the rock it was
+        // after is collected.
+        CollectedWatch watch;
+        const auto report = [](int target, int collected) {
+            CollectorState c{};
+            c.target = target;
+            c.collected = collected;
+            return c;
+        };
+        CHECK(!watch.update(report(2, 3)));  // the first message: only noted
+        CHECK(!watch.update(report(2, 3)));  // busy, no change
+        CHECK(watch.update(report(-1, 4)) == 2);
+        CHECK(!watch.update(report(-1, 4))); // idle, no change
+        CHECK(!watch.update(report(-1, 0))); // a collector restarted
+        CHECK(!watch.update(report(-1, 1))); // a rise with no target seen since: nothing known
+        CHECK(!watch.update(report(5, 1)));
+        CHECK(watch.update(report(-1, 2)) == 5);
     }
     {
         // More rocks than a message holds: the first kMaxRocks by id.
@@ -732,11 +765,11 @@ int main() {
         CHECK(c.state(4.9).state == static_cast<int>(Step::Approach));
         in.odom.speed = 0;
 
-        // Stopped: reach above it, open.
+        // Stopped: reach above it (aiming kAimBeyond past its place), open.
         out = c.step(when(5));
         CHECK(c.state(5).state == static_cast<int>(Step::Above) && out.arm);
-        const auto above = arm_reach(0.55, 0, 0.04 - kBody + 0.10, std::numbers::pi / 2, 0,
-                                     kMaxOpening);
+        const auto above = arm_reach(0.55 + Collector::kAimBeyond, 0, 0.04 - kBody + 0.10,
+                                     std::numbers::pi / 2, 0, kMaxOpening);
         for (int k = 0; k < 5; ++k) {
             CHECK(std::abs(out.arm->joint[k] - above->joint[k]) < 1e-6);
         }
@@ -769,6 +802,16 @@ int main() {
         CHECK(st.state == static_cast<int>(Step::Idle) && st.collected == 1 && st.failed == 0);
         CHECK(out.detour && out.detour->active == 0);
         CHECK(out.say.find("in the bin") != std::string::npos);
+
+        // /collect -1 right after: not rock 5 again, though /rocks may still list it.
+        {
+            Collector after = c;
+            in.rocks = rocks_at({{5, in.odom.x + 0.5, in.odom.y}, {4, 3, 0}});
+            when(29).request = -1;
+            after.step(in);
+            CHECK(after.state(29).target == 4);
+            in.request.reset();
+        }
 
         // Squeezing nothing: a retry from a new approach; after 3 tries it gives up.
         in.rocks = rocks_at({{4, 3, 0}});
@@ -944,31 +987,53 @@ int main() {
         close.step(when(258.1));
         CHECK(close.state(258.1).state == static_cast<int>(Step::Above));
 
-        // Stopped with the rock behind: a short detour towards it turns the rover round.
+        // Stopped with the rock behind: it backs off to the lead-in and comes in facing it
+        // (a short turn towards it moved the rover 5 cm: the controller holds within 0.15 m).
         Collector backwards;
         in.rocks = rocks_at({{4, 3, 0}});
         in.odom.x = 0;
         when(240).request = 4;
         out = backwards.step(in);
         const Detour stand = *out.detour;
-        in.odom.x = stand.x;
-        in.odom.y = stand.y;
-        in.odom.theta = std::numbers::pi; // facing away
-        in.pose.x = stand.x;
-        in.pose.yaw = std::numbers::pi;
+        CHECK(std::abs(stand.x - 2.5) < 1e-6);
+        const auto face_away = [&](double x) {
+            in.odom.x = x;
+            in.pose.x = x;
+            in.odom.theta = std::numbers::pi;
+            in.pose.yaw = std::numbers::pi;
+        };
+        face_away(2.5);
         out = backwards.step(when(250));
         CHECK(backwards.state(250).state == static_cast<int>(Step::Approach));
-        CHECK(out.detour && out.detour->id != stand.id);
-        CHECK(std::abs(out.detour->x - (stand.x + 0.2)) < 1e-6);
-        CHECK(out.say.find("turning to face rock 4") != std::string::npos);
-        in.odom.theta = 0; // turned: it holds where it is, then reaches
+        CHECK(out.detour && std::abs(out.detour->x - 1.9) < 1e-6);
+        CHECK(out.say.find("backing off from rock 4") != std::string::npos);
+        face_away(1.9); // at the lead-in: in to the stand-off
+        out = backwards.step(when(253));
+        CHECK(out.detour && std::abs(out.detour->x - 2.5) < 1e-6);
+        in.odom.x = 2.5; // came in facing it: it reaches
+        in.pose.x = 2.5;
+        in.odom.theta = 0;
         in.pose.yaw = 0;
-        in.odom.x = stand.x + 0.06;
-        in.pose.x = stand.x + 0.06;
-        out = backwards.step(when(255));
-        CHECK(out.detour && std::abs(out.detour->x - in.odom.x) < 1e-6);
-        backwards.step(when(255.1));
-        CHECK(backwards.state(255.1).state == static_cast<int>(Step::Above));
+        backwards.step(when(256));
+        backwards.step(when(256.1));
+        CHECK(backwards.state(256.1).state == static_cast<int>(Step::Above));
+
+        // Still facing away after 3 back-offs: the try fails.
+        Collector stubborn;
+        in.odom.x = 0;
+        in.pose.x = 0;
+        when(260).request = 4;
+        stubborn.step(in);
+        std::string said;
+        for (int k = 0; k < 4; ++k) {
+            face_away(2.5);
+            said += stubborn.step(when(261 + 2 * k)).say;
+            face_away(1.9);
+            said += stubborn.step(when(262 + 2 * k)).say;
+        }
+        CHECK(said.find("could not line up with it") != std::string::npos);
+        in.odom.theta = 0;
+        in.pose.yaw = 0;
         in.odom.y = 0;
         in.pose.y = 0;
 

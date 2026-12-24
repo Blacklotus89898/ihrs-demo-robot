@@ -89,14 +89,18 @@ inline std::array<double, 3> to_rover_frame(const Pose3d& p, double x, double y,
     return out;
 }
 
-/// The index in r of the rock asked for: -1 the nearest to (x, y), else that id; -1 if none.
-inline int pick_rock(const Rocks& r, double x, double y, double request) {
+/// The index in r of the rock asked for: -1 the nearest to (x, y) not in `skip`, else that
+/// id; -1 if none.
+inline int pick_rock(const Rocks& r, double x, double y, double request,
+                     const std::set<int>& skip = {}) {
     int best = -1;
     for (int k = 0; k < std::clamp(r.count, 0, kMaxRocks); ++k) {
         if (request >= 0) {
             if (r.rock[k].id == std::lround(request)) {
                 return k;
             }
+        } else if (skip.count(r.rock[k].id) != 0) {
+            continue; // collected: /rocks may list it a while yet
         } else if (best < 0 || std::hypot(r.rock[k].x - x, r.rock[k].y - y) <
                                    std::hypot(r.rock[best].x - x, r.rock[best].y - y)) {
             best = k;
@@ -154,8 +158,11 @@ public:
     static constexpr double kNear = 0.42;         // m: closer, the arm cannot reach down
     static constexpr double kFar = 0.6;           // m: further, a heavy rock slips
     static constexpr double kStill = 0.02;        // m/s, and rad/s x 2.5: stopped
-    static constexpr double kTurnStep = 0.2;      // m towards the rock, to face it or near it
+    static constexpr double kTurnStep = 0.2;      // m towards the rock, to come within reach
     static constexpr int kMaxTurns = 3;           // per try
+    // m beyond the place, away from the rover: fingers 1 cm or more short of the centre push
+    // the rock away, 4.5 cm past it still grip, and the lidar's place leans 3 cm towards it.
+    static constexpr double kAimBeyond = 0.02;
 
     CollectorOutput step(const CollectorInput& in) {
         out_ = {};
@@ -163,7 +170,8 @@ public:
             if (step_ != Step::Idle) {
                 say("busy with rock " + std::to_string(target_) + ", /collect ignored");
             } else {
-                const int k = pick_rock(in.rocks, in.odom.x, in.odom.y, *in.request);
+                const int k =
+                    pick_rock(in.rocks, in.odom.x, in.odom.y, *in.request, collected_ids_);
                 if (k < 0) {
                     say(*in.request >= 0 ? "no rock " + std::to_string(std::lround(*in.request))
                                          : std::string("no rocks known"));
@@ -316,10 +324,13 @@ private:
         }
     }
 
-    /// The arm over the rock's place, `up` above its centre, in the rover's frame now.
+    /// The arm over the rock's place, `up` above its centre, in the rover's frame now: kAimBeyond
+    /// further out than the place, as fingers closing behind the centre push the rock away.
     std::optional<ArmCommand> over_rock(const Pose3d& pose, double up, double opening) const {
         const auto local = to_rover_frame(pose, place_[0], place_[1], place_[2]);
-        return arm_reach(local[0], local[1], local[2] + up, std::numbers::pi / 2, 0, opening);
+        const double out = std::max(std::hypot(local[0], local[1]), 1e-6);
+        return arm_reach(local[0] * (1 + kAimBeyond / out), local[1] * (1 + kAimBeyond / out),
+                         local[2] + up, std::numbers::pi / 2, 0, opening);
     }
 
     void fail(const CollectorInput& in, std::string why) {
@@ -401,8 +412,10 @@ private:
             }
             const auto local = to_rover_frame(in.pose, place_[0], place_[1], place_[2]);
             const bool facing = std::abs(std::atan2(local[1], local[0])) <= kAhead;
-            if (facing && to_rock < kNear) {
-                // Too close to reach down: back off and come in straight again.
+            if (!facing || to_rock < kNear) {
+                // Facing away, or too close to reach down: back off and come in straight
+                // again (a short turn towards it would not do: the controller holds within
+                // kHoldDistance, so the rover would hardly move).
                 if (turns_ >= kMaxTurns) {
                     fail(in, "could not line up with it");
                     break;
@@ -414,9 +427,8 @@ private:
                 say("backing off from rock " + std::to_string(target_));
                 break;
             }
-            if (!facing || to_rock > kFar) {
-                // Not facing it, or too far: a short detour towards it, which the rover turns
-                // to first.
+            if (to_rock > kFar) {
+                // Facing it but too far: a short detour towards it.
                 if (turns_ >= kMaxTurns) {
                     fail(in, "could not line up with it");
                     break;
@@ -429,8 +441,7 @@ private:
                 detour_ = {in.odom.x + kTurnStep * dx / d, in.odom.y + kTurnStep * dy / d,
                            ++detours_, 1};
                 out_.detour = detour_;
-                say((facing ? "moving closer to rock " : "turning to face rock ") +
-                    std::to_string(target_));
+                say("moving closer to rock " + std::to_string(target_));
                 break;
             }
             const auto above = over_rock(in.pose, kAbove, kMaxOpening);
