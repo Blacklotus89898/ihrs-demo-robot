@@ -921,6 +921,29 @@ int main() {
         edgeways.step(when(239.1));
         CHECK(edgeways.state(239.1).state == static_cast<int>(Step::Above));
 
+        // Stopped facing it but too close for the arm to reach down: it backs off and comes in
+        // again, not reaching from there.
+        Collector close;
+        in.rocks = rocks_at({{4, 3, 0}});
+        in.odom.x = 0;
+        when(241).request = 4;
+        close.step(in);
+        in.odom.x = 2.62; // 0.12 m past the detour, 0.38 m from the rock
+        in.pose.x = 2.62;
+        out = close.step(when(242));
+        CHECK(close.state(242).state == static_cast<int>(Step::Approach));
+        CHECK(out.detour && std::abs(out.detour->x - 1.9) < 1e-6);
+        CHECK(out.say.find("backing off from rock 4") != std::string::npos);
+        in.odom.x = 1.9; // backed off: in to the stand-off, then it reaches
+        in.pose.x = 1.9;
+        out = close.step(when(250));
+        CHECK(out.detour && std::abs(out.detour->x - 2.5) < 1e-6);
+        in.odom.x = 2.5;
+        in.pose.x = 2.5;
+        close.step(when(258));
+        close.step(when(258.1));
+        CHECK(close.state(258.1).state == static_cast<int>(Step::Above));
+
         // Stopped with the rock behind: a short detour towards it turns the rover round.
         Collector backwards;
         in.rocks = rocks_at({{4, 3, 0}});

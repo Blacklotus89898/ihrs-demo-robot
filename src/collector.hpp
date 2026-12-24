@@ -401,6 +401,19 @@ private:
             }
             const auto local = to_rover_frame(in.pose, place_[0], place_[1], place_[2]);
             const bool facing = std::abs(std::atan2(local[1], local[0])) <= kAhead;
+            if (facing && to_rock < kNear) {
+                // Too close to reach down: back off and come in straight again.
+                if (turns_ >= kMaxTurns) {
+                    fail(in, "could not line up with it");
+                    break;
+                }
+                ++turns_;
+                lead_in_ = true;
+                since_ = in.time; // a fresh 60 s to get there
+                detour_to(kLeadIn);
+                say("backing off from rock " + std::to_string(target_));
+                break;
+            }
             if (!facing || to_rock > kFar) {
                 // Not facing it, or too far: a short detour towards it, which the rover turns
                 // to first.
