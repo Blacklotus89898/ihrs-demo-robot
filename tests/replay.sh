@@ -19,7 +19,8 @@ for topic in /odom /scan /map /clock /decision; do
   grep -Eq "^$topic +[A-Za-z]+ +[0-9]+ +[1-9]" <<<"$info" || { echo "not recorded: $topic"; exit 1; }
 done
 
-"$ihrs" bag play "$bag" --rate 2 & play=$!
+# At the recorded speed, the 3 s play outlasts the checks below even on a slow machine.
+"$ihrs" bag play "$bag" & play=$!
 sleep 0.5
 list="$("$ihrs" topic list)"
 for topic in /odom /scan /clock; do

@@ -14,7 +14,8 @@ start=$(date +%s%3N)
 kill -INT "$planner"; wait "$planner"
 took=$(($(date +%s%3N) - start))
 echo "stopped after $took ms"
-[ "$took" -lt 300 ] || { echo "too slow"; exit 1; }
+# Sanitizer builds check for leaks as they exit, which takes longer: CI sets STOP_LIMIT_MS.
+[ "$took" -lt "${STOP_LIMIT_MS:-300}" ] || { echo "too slow"; exit 1; }
 [ ! -e /dev/shm/robot_goal ] || { echo "segment left behind"; exit 1; }
 
 "$bin/planner" 1 & planner=$! # first on purpose: nothing it needs is running

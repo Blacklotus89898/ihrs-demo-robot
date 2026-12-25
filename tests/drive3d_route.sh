@@ -29,7 +29,9 @@ start arbiter
 for algo in astar prm rrt rrtstar; do start path_planner "$algo" --3d; done
 start planner --3d
 # The viewer too, without a screen: it must keep up and exit cleanly.
-[ -x "$bin/viewer3d" ] && SDL_VIDEODRIVER=offscreen start viewer3d --map "$map" "$logs/view.bmp"
+# SDL's dummy video driver draws in memory and loads no graphics library: the offscreen one
+# loads EGL, which leaks under the sanitizers.
+[ -x "$bin/viewer3d" ] && SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software start viewer3d --map "$map" "$logs/view.bmp"
 
 pose() { "$ihrs" topic echo /pose3d --as f64x7 --count 1 | tail -1; } # t x y z roll pitch yaw
 max_y=-9

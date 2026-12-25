@@ -60,6 +60,7 @@ jobs:
       - name: Test
         env:
           SPEED: "1"
+          STOP_LIMIT_MS: "3000"
           ASAN_OPTIONS: log_path=${{ runner.temp }}/san/asan
           UBSAN_OPTIONS: log_path=${{ runner.temp }}/san/ubsan:print_stacktrace=1
         run: |
