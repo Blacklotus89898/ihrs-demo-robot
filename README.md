@@ -17,7 +17,7 @@ On Ubuntu 22.04 or later (other Linux: the same tools by their names there):
 ```bash
 sudo apt install build-essential cmake git curl libsdl2-dev tmux
 git clone https://github.com/Blacklotus89898/ihrs-demo-robot.git && cd ihrs-demo-robot
-scripts/get_inhouseros.sh   # builds InHouseROS v0.12.0 into .deps/ (a few minutes)
+scripts/get_inhouseros.sh   # builds InHouseROS v0.12.1 into .deps/ (a few minutes)
 scripts/get_mujoco.sh       # optional: MuJoCo 4.2.0 for the 3D rover
 cmake -B build && cmake --build build -j
 ctest --test-dir build      # optional: under 2 minutes
@@ -285,7 +285,7 @@ the decision:
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.12.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.12.1 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
