@@ -10,7 +10,7 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 
 list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get_inhouseros.sh
-find_package(InHouseROS 0.11 REQUIRED)
+find_package(InHouseROS 0.12 REQUIRED)
 
 foreach(program sim controller planner mux teleop mapper path_planner arbiter
         elevation_mapper terrain_map rock_detector collector)
