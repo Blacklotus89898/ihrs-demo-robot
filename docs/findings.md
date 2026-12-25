@@ -19,4 +19,4 @@ What worked without trouble: `find_package`, typed topics, recovery after `kill 
 | :--- | :--- | :--- |
 | A program could stop at start-up with "segment smaller than expected" when it attached while its publisher was starting. Seen once in CI, as a `mux` that would not start. | None | Fixed in v0.12.1 ([#47](https://github.com/Blacklotus89898/InHouseROS/pull/47)) |
 | Only sizes were checked, so two message types of the same size could read each other's bytes. | One struct per topic, shared through `messages.hpp` | Type tags with versions, on rings and UDP, in v0.12.0 ([#45](https://github.com/Blacklotus89898/InHouseROS/pull/45)) |
-| A program that hung (alive, but its executor stuck) looked the same as a quiet one. | None | Heartbeats: `ihrs topic list` and `top` show `stalled 3.2s` ([#49](https://github.com/Blacklotus89898/InHouseROS/pull/49), merged, not yet released) |
+| A program that hung (alive, but its executor stuck) looked the same as a quiet one. | None | Heartbeats: `ihrs topic list` and `top` show `stalled 3.2s`, in v0.13.0 ([#49](https://github.com/Blacklotus89898/InHouseROS/pull/49)) |

@@ -17,7 +17,7 @@ On Ubuntu 22.04 or later (other Linux: the same tools by their names there):
 ```bash
 sudo apt install build-essential cmake git curl libsdl2-dev tmux
 git clone https://github.com/Blacklotus89898/ihrs-demo-robot.git && cd ihrs-demo-robot
-scripts/get_inhouseros.sh   # builds InHouseROS v0.12.1 into .deps/ (a few minutes)
+scripts/get_inhouseros.sh   # builds InHouseROS v0.13.0 into .deps/ (a few minutes)
 scripts/get_mujoco.sh       # optional: MuJoCo 4.2.0 for the 3D rover
 cmake -B build && cmake --build build -j
 ctest --test-dir build      # optional: under 2 minutes
@@ -285,7 +285,7 @@ the decision:
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.12.1 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.13.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
@@ -303,6 +303,9 @@ ihrs topic echo /odom --as f64x6   # time, x, y, heading, speed, turn rate
 ihrs topic pub /teleop 0.3 0 --as f64x2 --segment /robot_teleop   # drive without teleop
 ```
 
+In `ihrs topic list` and `top`, each topic's publisher is `alive`, `dead`, or `stalled 3.2s`:
+running, but its loop has not turned for that long.
+
 `ctest --test-dir build` checks the steering, the map and each planner's path around the
 pillar, drives a lap while the arbiter, the controller, the mux and the simulator are killed
 with `kill -9` and restarted, and drives with `teleop` through a pipe. With MuJoCo, it also
@@ -313,6 +316,8 @@ through every program: one with `collector --auto`, one on `/collect -1`. Slow b
 (sanitizers) can run these in real time: `SPEED=1 tests/drive3d_route.sh <build folder> sensors`,
 `SPEED=1 tests/collect.sh <build folder> truth`. `BOTH=1 tests/collect.sh build sensors` tries
 both pickups with the rocks from the lidar; CI leaves it out, as it fails about 1 run in 5.
+CI also runs every test built with AddressSanitizer and UBSan, in real time, and fails on any
+report from any program, not just on a failing test.
 
 What building this showed about InHouseROS: [docs/findings.md](docs/findings.md).
 

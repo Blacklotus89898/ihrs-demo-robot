@@ -31,3 +31,45 @@ jobs:
       - run: scripts/get_mujoco.sh
       - run: cmake -B build && cmake --build build -j"$(nproc)"
       - run: ctest --test-dir build --output-on-failure
+
+  # Every test again, built with AddressSanitizer and UBSan, in real time (SPEED=1: slower
+  # builds would miss the 4x timings). The programs a test script starts in the background
+  # write their reports to files, so the job fails on any report, not just a failing test.
+  sanitize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          packages="build-essential cmake libsdl2-dev"
+          download() {
+            sudo timeout 90 apt-get update &&
+              sudo timeout 90 apt-get install -y --no-upgrade --download-only $packages
+          }
+          download || download || download
+          sudo apt-get install -y --no-upgrade --no-download $packages
+      - run: scripts/get_inhouseros.sh
+      - run: scripts/get_mujoco.sh
+      - run: >
+          cmake -B build-san -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined
+          -fno-omit-frame-pointer"
+          && cmake --build build-san -j"$(nproc)"
+      - name: Test
+        env:
+          SPEED: "1"
+          STOP_LIMIT_MS: "3000"
+          ASAN_OPTIONS: log_path=${{ runner.temp }}/san/asan
+          UBSAN_OPTIONS: log_path=${{ runner.temp }}/san/ubsan:print_stacktrace=1
+        run: |
+          mkdir -p "$RUNNER_TEMP/san"
+          ctest --test-dir build-san --output-on-failure
+      - name: No sanitizer reports
+        if: always()
+        run: |
+          if compgen -G "$RUNNER_TEMP/san/*" >/dev/null; then
+            cat "$RUNNER_TEMP"/san/*
+            exit 1
+          fi
