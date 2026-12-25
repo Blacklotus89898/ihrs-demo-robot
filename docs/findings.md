@@ -1,7 +1,7 @@
 # Findings about InHouseROS
 
-What was awkward when using v0.3.0 from outside its own repository, and what came of it. All
-four are fixed in v0.4.0, and the workarounds are gone from this repository.
+What was awkward when using InHouseROS from outside its own repository, and what came of it.
+The first four, found with v0.3.0, are fixed in v0.4.0, and their workarounds are gone.
 
 | Problem in v0.3.0 | Workaround here | Now |
 | :--- | :--- | :--- |
@@ -12,3 +12,11 @@ four are fixed in v0.4.0, and the workarounds are gone from this repository.
 
 What worked without trouble: `find_package`, typed topics, recovery after `kill -9`, and
 `ihrs topic` for debugging.
+
+## Found while building the 3D rover
+
+| Problem | Workaround here | Now |
+| :--- | :--- | :--- |
+| A program could stop at start-up with "segment smaller than expected" when it attached while its publisher was starting. Seen once in CI, as a `mux` that would not start. | None | Fixed in v0.12.1 ([#47](https://github.com/Blacklotus89898/InHouseROS/pull/47)) |
+| Only sizes were checked, so two message types of the same size could read each other's bytes. | One struct per topic, shared through `messages.hpp` | Type tags with versions, on rings and UDP, in v0.12.0 ([#45](https://github.com/Blacklotus89898/InHouseROS/pull/45)) |
+| A program that hung (alive, but its executor stuck) looked the same as a quiet one. | None | Heartbeats: `ihrs topic list` and `top` show `stalled 3.2s` ([#49](https://github.com/Blacklotus89898/InHouseROS/pull/49), merged, not yet released) |
