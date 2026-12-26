@@ -34,3 +34,33 @@ One environment runs about 470 steps a second on one core (each step is 50 ms of
 Today's controller's rule (`follow`, with or without `slow_down`), run in the environment for
 100 episodes on seeds 1000–1019: reached the end 93–95 times, tipped over twice, median worst
 tilt 5.5°. A learned driver should do at least as well here before it goes into the stack.
+
+## Training on a Proxmox host
+
+A laptop trains this driver in minutes, but longer runs, or several reward settings side by side,
+go faster on a bigger machine. `remote/proxmox-lxc.sh` borrows a Proxmox host for that, in a
+**throwaway LXC container**: created for the run, deleted after, nothing else on the host
+touched. All of it goes through `ssh` to the host and `pct exec`; the container needs no SSH
+server and no keys.
+
+```bash
+export PVE_HOST=root@<your Proxmox host>
+training/remote/proxmox-lxc.sh plan            # read-only: template, next id, sizes
+training/remote/proxmox-lxc.sh create          # Debian 12/13, 16 cores, 6 GB cap, DHCP
+training/remote/proxmox-lxc.sh setup           # Python, training/, the worlds, pytest
+training/remote/proxmox-lxc.sh train 60 big    # 60 minutes, run name "big", in the background
+training/remote/proxmox-lxc.sh status big      # its last lines
+training/remote/proxmox-lxc.sh fetch big       # back to training/runs/big/
+training/remote/proxmox-lxc.sh destroy         # asks you to type the container's id
+```
+
+- **Size it to the host:** `CORES` (default 16) is also the number of environments; `MEMORY_MB`
+  (default 6144) is a hard cap, with no swap, so a runaway run cannot squeeze the host's other
+  guests. Each environment takes about 300 MB.
+- **Disk:** `STORAGE` (default `local-lvm`); keep it off slow disks, the run writes little but
+  the worlds are 450 MB.
+- **Worlds** are copied from `training/worlds/`, so export them here first (a short `train.py`
+  run does).
+- **The template** must already be on the host (`pveam list local`); the script does not
+  download one.
+- The container's id is kept in `training/remote/.ct` (not committed) until `destroy`.

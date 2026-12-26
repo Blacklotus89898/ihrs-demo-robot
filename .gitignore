@@ -6,3 +6,4 @@ runs/
 training/.venv/
 training/worlds/
 __pycache__/
+training/remote/.ct
