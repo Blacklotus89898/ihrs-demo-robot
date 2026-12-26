@@ -40,7 +40,7 @@ start collector
 "$bin/mission" "$here/../missions/tour.mission" >"$logs/mission.log" 2>&1 &
 mission=$!
 
-status() { "$ihrs" topic echo "$(seg /mission_status)" --as f64,i32x4 --count 1 | tail -1; }
+status() { "$ihrs" topic echo "$(seg /mission_status)" --as f64,i32x6 --count 1 | tail -1; }
 names=(running paused done failed aborted)
 fail() {
     echo "$1"

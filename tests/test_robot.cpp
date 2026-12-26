@@ -12,6 +12,7 @@
 #include "../src/scenario.hpp"
 #include "../src/rl_observation.hpp"
 #include "../src/mlp.hpp"
+#include "../src/mission.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -405,6 +406,10 @@ int main() {
         CHECK(rejects("map = moon\n", "map"));
         CHECK(rejects("seed 7\n", "seed 7"));
         CHECK(rejects("driver = autopilot\n", "driver"));
+        CHECK(rejects("mission =\n", "mission"));
+        CHECK(parse_scenario("mission = missions/tour.mission # the tour\n", {}).mission ==
+              "missions/tour.mission");
+        CHECK(parse_scenario("", {}).mission.empty());
     }
 
     // Run statistics: distance and climb, tilt, the planners' wins, and the end of a run.
@@ -438,13 +443,41 @@ int main() {
         spec.map = "truth";
         spec.driver = "rl";
         const std::string row = stats.csv_row(spec, "reached", 100);
-        CHECK(row == "7,truth,reached,100.0,5.00,1.00,5.0,12.0,2,0,2,1,2,1,rl");
-        CHECK(std::count(kCsvHeader, kCsvHeader + std::strlen(kCsvHeader), ',') == 14);
-        CHECK(std::string(kCsvHeader).ends_with(",restarts,driver"));
+        CHECK(row == "7,truth,reached,100.0,5.00,1.00,5.0,12.0,2,0,2,1,2,1,rl,0,0");
+        CHECK(std::count(kCsvHeader, kCsvHeader + std::strlen(kCsvHeader), ',') == 16);
+        CHECK(std::string(kCsvHeader).ends_with(",restarts,driver,steps_done,steps_skipped"));
         RunStats tipping;
         tipping.goal({0, 0, 0, 1});
         tipping.pose({5, 1, 1, 0, 0, 31 * degree, 0});
         CHECK(tipping.result(5, 240) == "tipped"); // tipping over counts, even after the lap
+    }
+
+    // With a mission, its status ends the run, not the lap its goal says at the end.
+    {
+        RunStats stats;
+        stats.expect_mission();
+        const auto status = [](MissionState state, int step, int skipped) {
+            MissionStatus m;
+            m.step = step;
+            m.steps = 5;
+            m.state = static_cast<int>(state);
+            m.skipped = skipped;
+            return m;
+        };
+        stats.goal({0, 0, 0, 1}); // mission's last hold has lap 1
+        CHECK(!stats.result(50, 240));
+        stats.mission(status(MissionState::Running, 3, 1));
+        CHECK(!stats.result(50, 240));
+        CHECK(stats.result(241, 240) == "timeout");
+        stats.mission(status(MissionState::Done, 5, 1));
+        CHECK(stats.result(60, 240) == "done");
+        ScenarioSpec spec;
+        CHECK(stats.csv_row(spec, "done", 60).ends_with(",controller,5,1"));
+        RunStats failing;
+        failing.expect_mission();
+        failing.mission(status(MissionState::Failed, 2, 0));
+        CHECK(failing.result(30, 240) == "mission_failed");
+        CHECK(failing.csv_row(spec, "mission_failed", 30).ends_with(",1,0")); // step 1 done
     }
     std::printf("scenario ok\n");
 

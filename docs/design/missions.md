@@ -1,6 +1,6 @@
 # Missions: the rover works through a list of steps by itself
 
-Status: proposed (2026-12-26). Part B of InHouseROS's
+Status: built (2026-12-26); see Result. Part B of InHouseROS's
 [automation design](https://github.com/Blacklotus89898/InHouseROS/blob/main/docs/design/rl-and-automation.md).
 
 ## Why
@@ -25,6 +25,21 @@ scenario runner can then run on many worlds and score, as it does the route.
   - a step past its time limit (drive_to: 30 s + 10 s per metre; pick: 120 s): fail it.
 - The scenario runner runs missions: `mission = file` in a scenario; outcome `done` when all
   steps finish, a CSV column for steps finished; `sweep.sh` as before.
+
+## Result
+
+`missions/tour.mission` on seeds 1–20, `sensors`, x4, 4 at a time: done 20 of 20, median
+105.6 s (82 to 175 s), none failed, tipped or restarted, largest pitch 16.9 degrees. 3 runs
+skipped their pickup (seeds 5, 7, 20): the collector gave up or knew no rock (the row does not
+say which) and the mission went on, as designed.
+
+Lessons from building it:
+
+- A `pick` right after a `drive_to` kept the drive's goal; each step now aims anew.
+- A one-shot `ihrs topic pub` can be gone before a subscriber reads it: `/mission_cmd` is read
+  with `Start::Latest`, as `/collect` already was.
+- A goal moved under the same waypoint number is driven on the old path for up to a second
+  (the controller's freshness check): every goal gets a number of its own.
 
 ## Non-goals (now)
 

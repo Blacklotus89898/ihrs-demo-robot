@@ -95,14 +95,17 @@ time_limit = 240    # simulated seconds
   - `/pose3d`: distance driven (sum of steps in x, y), metres climbed (sum of rises), maximum
     roll and pitch;
   - `/goal`: progress (waypoint, laps done);
-  - `/decision`: how many decisions each planner won, and how often the winner changed.
-- **End:** `reached` when `/goal` reports one lap done; `tipped` at 30 degrees of roll or
+  - `/decision`: how many decisions each planner won, and how often the winner changed;
+  - `/mission_status`, with `mission = <file>` (docs/design/missions.md): steps done and
+    skipped, and its end.
+- **End:** `reached` when `/goal` reports one lap done (with a mission instead: `done`, or
+  `mission_failed` when it gives up); `tipped` at 30 degrees of roll or
   pitch; `timeout` when the run's simulated time passes `time_limit`; `failed` when `ihrs
   launch` exits first (a required program gave up). Then SIGINT to `ihrs launch`, and wait.
 - **Row**, appended to `--csv` (default `scenarios.csv`, with a header when the file is new):
-  `seed,map,result,time_s,distance_m,climbed_m,max_roll_deg,max_pitch_deg,wins_astar,wins_prm,wins_rrt,wins_rrtstar,switches,restarts`
+  `seed,map,result,time_s,distance_m,climbed_m,max_roll_deg,max_pitch_deg,wins_astar,wins_prm,wins_rrt,wins_rrtstar,switches,restarts,driver,steps_done,steps_skipped`
   (`restarts`: the `restarting` lines of `ihrs launch`). The same row is printed.
-- Exit status: 0 for `reached`, 1 otherwise, 2 for a bad file or option.
+- Exit status: 0 for `reached` or `done`, 1 otherwise, 2 for a bad file or option.
 
 ### Many runs: `scripts/sweep.sh`
 

@@ -300,7 +300,8 @@ return            # back to where the mission started
 goals, asks the collector for rocks with `/collect` and follows its `/detour`, and prints each
 step (`step 2/5: pick nearest`, under `[planner]`, the launch file's name for it). A mistake in the file stops it before anything
 starts, with the line (`tour.mission:2: unknown step 'fly'`). `/mission_status` holds the step,
-how many there are, running / paused / done / failed / aborted, and why. From another terminal:
+how many there are, running / paused / done / failed / aborted, why, and how many were
+skipped. From another terminal:
 
 ```bash
 # 1 pause, 2 resume, 3 abort
@@ -321,6 +322,16 @@ about 90 simulated seconds on the demo's world, with a rock in the bin) and an a
 `scan`, `place x y z` (the arm only drops rocks in the bin), branches or loops; the design is
 [docs/design/missions.md](docs/design/missions.md).
 
+With `mission = missions/tour.mission` in a scenario, the tour on seeds 1 to 20, `sensors`, x4,
+4 at a time (4 minutes on 8 cores):
+
+```
+reached 20 of 20 (100%), median time 105.6 s     # done counts as reached
+```
+
+All 20 were done, none failed or tipped (largest pitch 16.9 degrees); 3 skipped their pickup
+(seeds 5, 7 and 20) and went on. The slowest took 175 s, against the median's 106.
+
 ### Scenarios: many worlds, unattended
 
 One run on one world shows little. `sim3d --seed N` drives on a world drawn from the seed (its
@@ -333,12 +344,15 @@ scripts/sweep.sh scenarios/route.scenario 1 50             # seeds 1 to 50, side
 ```
 
 A scenario file holds `seed`, `map` (`truth` or `sensors`), `speed` (times real time),
-`time_limit` (simulated seconds) and `driver` (`controller` or `rl`, the learned driver below);
-`key=value` on the command line overrides it. A run ends as
-`reached` (one lap done), `tipped` (30 degrees of roll or pitch), `timeout`, or `failed` (a
-program the stack needs gave up). The row has the time, the distance driven, the metres
-climbed, the largest roll and pitch, the decisions each planner won, how often the winner
-changed, and the restarts. Each run has its own topics, so runs do not meet.
+`time_limit` (simulated seconds), `driver` (`controller` or `rl`, the learned driver below) and
+`mission` (a mission file instead of the route, beside the scenario file or from the current
+folder; checked before anything starts); `key=value` on the command line overrides it. A run
+ends as `reached` (one lap done), with a mission `done` or `mission_failed` (it gave up: a time
+limit, or tipping), `tipped` (30 degrees of roll or pitch), `timeout`, or `failed` (a program
+the stack needs gave up). The row has the time, the distance driven, the metres climbed, the
+largest roll and pitch, the decisions each planner won, how often the winner changed, the
+restarts, the driver, and for a mission the steps done and skipped. `sweep.sh` counts `done`
+as reaching the end. Each run has its own topics, so runs do not meet.
 
 A nightly CI job (`.github/workflows/nightly.yml`) sweeps seeds 1 to 20 and fails when fewer
 than 18 reach the end (`MIN_REACHED=18 scripts/sweep.sh ...`); the CSV is kept with each run.

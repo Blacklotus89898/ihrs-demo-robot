@@ -1,17 +1,19 @@
 // Runs the 3D rover once, unattended, and writes down how it went: starts the whole stack
 // (launch/rover3d.launch, through `ihrs launch`) on the scenario's world, watches the topics,
-// ends the run when the rover has done its lap, tipped over or run out of time, and appends one
-// CSV row (see kCsvHeader in scenario.hpp).
+// ends the run when the rover has done its lap (or its mission), tipped over or run out of
+// time, and appends one CSV row (see kCsvHeader in scenario.hpp).
 //
 // Usage: scenario <file> [key=value...] [--csv results.csv] [--view]
-//   <file>      key = value lines: seed, map (truth|sensors), speed, time_limit (simulated s)
+//   <file>      key = value lines: seed, map (truth|sensors), speed, time_limit (simulated s),
+//               driver (controller|rl), mission (a file, beside this one or from here)
 //   key=value   overrides a line of the file
 //   --csv       the file to append to (default scenarios.csv); a new one gets the header
 //   --view      opens sim3d's 3D window (else no window at all)
-// Exit status: 0 when the rover reached the end of its lap, 1 otherwise, 2 for a bad file or
-// option. Each run has its own topics (ROBOT_NS=s<seed>_<pid>), so runs can go side by side.
+// Exit status: 0 when the rover reached the end of its lap or did its mission, 1 otherwise, 2
+// for a bad file or option. Each run has its own topics (ROBOT_NS=s<seed>_<pid>), so runs can go side by side.
 #include <ihrs/core/log.hpp>
 #include "link.hpp"
+#include "mission.hpp"
 #include "scenario.hpp"
 
 #include <cerrno>
@@ -20,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <optional>
@@ -159,7 +162,12 @@ public:
         : spec_(spec), stack_(stack), time_(node), speed_(node, "/sim_speed"),
           pose_(node, "/pose3d", [this](const Pose3d& p) { stats_.pose(p); }),
           goal_(node, "/goal", [this](const Goal& g) { stats_.goal(g); }),
-          decision_(node, "/decision", [this](const Decision& d) { stats_.decision(d); }) {}
+          decision_(node, "/decision", [this](const Decision& d) { stats_.decision(d); }),
+          mission_(node, "/mission_status", [this](const MissionStatus& m) { stats_.mission(m); }) {
+        if (!spec.mission.empty()) {
+            stats_.expect_mission();
+        }
+    }
 
     void on_update(double) override {
         if (done_) {
@@ -214,6 +222,7 @@ private:
     Input<Pose3d> pose_;
     Input<Goal> goal_;
     Input<Decision> decision_;
+    Input<MissionStatus> mission_;
     RunStats stats_;
     std::optional<std::string> result_;
     bool done_ = false;
@@ -295,6 +304,26 @@ int main(int argc, char** argv) {
         std::stringstream text;
         text << in.rdbuf();
         spec = parse_scenario(text.str(), overrides);
+        if (!spec.mission.empty()) { // checked before anything starts
+            namespace fs = std::filesystem;
+            // Relative: beside the scenario file, else from the current folder.
+            fs::path path = spec.mission;
+            if (path.is_relative()) {
+                const fs::path beside = fs::path(file).parent_path() / path;
+                path = fs::absolute(fs::exists(beside) ? beside : path);
+            }
+            std::ifstream m(path);
+            if (!m) {
+                throw std::invalid_argument("mission: cannot read " + path.string());
+            }
+            std::stringstream mission_text;
+            mission_text << m.rdbuf();
+            std::string error;
+            if (!parse_mission(mission_text.str(), path.string(), error)) {
+                throw std::invalid_argument(error);
+            }
+            spec.mission = path.lexically_normal().string();
+        }
     } catch (const std::invalid_argument& e) {
         std::fprintf(stderr, "scenario: %s\n", e.what());
         return 2;
@@ -313,6 +342,9 @@ int main(int argc, char** argv) {
                                   "driver=" + driver_program(spec.driver)};
     if (view) {
         args.emplace_back("view=--view");
+    }
+    if (!spec.mission.empty()) {
+        args.push_back("goals=mission " + spec.mission);
     }
 
     try {
@@ -343,7 +375,7 @@ int main(int argc, char** argv) {
         }
         append_row(csv, row);
         std::printf("%s\n%s\n", kCsvHeader, row.c_str());
-        return *result == "reached" ? 0 : 1;
+        return *result == "reached" || *result == "done" ? 0 : 1;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "scenario: %s\n", e.what());
         return 1;

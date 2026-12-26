@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs one scenario over many seeds, side by side, and sums them up: one CSV with a row per
-# seed (sorted), and a line with how many reached the end of their lap.
+# seed (sorted), and a line with how many reached the end of their lap (or, for a mission, did it:
+# result done counts as reached).
 # Usage: scripts/sweep.sh <scenario file> <first seed> <count> [jobs] [results.csv]
 #   jobs         runs at a time (default: cores / 4, at least 1: each run is a dozen programs)
 #   results.csv  default sweep.csv
@@ -33,15 +34,15 @@ seq "$first" $((first + count - 1)) |
 missing=$((count - $(tail -n +2 "$out" | wc -l)))
 [ "$missing" -eq 0 ] || echo "$missing run(s) gave no row: see a log with scenario alone"
 # The median time of the runs that reached the end; plain awk (no asort, which only gawk has).
-median="$(tail -n +2 "$out" | awk -F, '$3 == "reached" { print $4 }' | sort -n |
+median="$(tail -n +2 "$out" | awk -F, '$3 == "reached" || $3 == "done" { print $4 }' | sort -n |
   awk '{ t[NR] = $1 } END { if (NR == 0) print "-"; else if (NR % 2) print t[(NR + 1) / 2]
                    else print (t[NR / 2] + t[NR / 2 + 1]) / 2 }')"
-tail -n +2 "$out" | awk -F, -v median="$median" '{ n++; if ($3 == "reached") r++ }
+tail -n +2 "$out" | awk -F, -v median="$median" '{ n++; if ($3 == "reached" || $3 == "done") r++ }
   END { printf "reached %d of %d (%d%%), median time %s s\n", r, n, n ? 100 * r / n : 0, median }'
 echo "rows in $out"
 if [ -n "${MIN_REACHED:-}" ]; then
   [[ "$MIN_REACHED" =~ ^[0-9]+$ ]] || { echo "MIN_REACHED must be a number"; exit 2; }
-  reached="$(tail -n +2 "$out" | awk -F, '$3 == "reached"' | wc -l)"
+  reached="$(tail -n +2 "$out" | awk -F, '$3 == "reached" || $3 == "done"' | wc -l)"
   [ "$reached" -ge "$MIN_REACHED" ] ||
     { echo "only $reached reached the end, $MIN_REACHED needed"; exit 1; }
 fi

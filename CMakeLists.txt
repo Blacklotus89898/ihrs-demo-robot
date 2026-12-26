@@ -55,7 +55,7 @@ if(IHRS_DEMO_MUJOCO AND mujoco_FOUND)
   add_executable(test_collect_sim tests/test_collect_sim.cpp) # a pickup, without messaging
   target_link_libraries(test_collect_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
   add_executable(scenario src/scenario.cpp) # one unattended run of the 3D stack
-  target_link_libraries(scenario PRIVATE ihrs::bridge)
+  target_link_libraries(scenario PRIVATE ihrs::bridge ihrs::algo) # algo: mission.hpp checks the file
   target_compile_definitions(scenario PRIVATE DEMO_DIR="${PROJECT_SOURCE_DIR}")
   add_executable(test_world_sim tests/test_world_sim.cpp) # drawn worlds in MuJoCo
   target_link_libraries(test_world_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
