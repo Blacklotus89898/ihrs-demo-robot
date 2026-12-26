@@ -1,6 +1,7 @@
 # Scenario runner
 
-Status: proposed (2026-12-26). Step 3 of "Later: the demo robot" in the InHouseROS roadmap,
+Status: accepted (2026-12-26), built: worlds from a seed in #21, then the runner.
+Step 3 of "Later: the demo robot" in the InHouseROS roadmap,
 first part of [automation and RL](https://github.com/Blacklotus89898/InHouseROS/blob/main/docs/design/rl-and-automation.md).
 
 ## Why
