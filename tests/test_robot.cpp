@@ -10,6 +10,7 @@
 #include "../src/collector.hpp"
 #include "../src/rock_detection.hpp"
 #include "../src/scenario.hpp"
+#include "../src/rl_observation.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1238,5 +1239,95 @@ int main() {
         odd.state = 99; // not a step
         CHECK(collector_line(odd).find("COLLECTOR: ?") == 0);
         std::printf("collector line ok\n");
+    }
+
+    // The learned driver's observation: the table in
+    // docs/superpowers/plans/2026-12-26-rl-driver.md.
+    {
+        auto e = std::make_unique<Elevation>();
+        std::fill(std::begin(e->h), std::end(e->h), 0.5F);
+        const auto grid_cell = [&](int i, int j) -> float& { return e->h[j * e->width + i]; };
+        Path along_x{};
+        along_x.count = 5;
+        for (int k = 0; k < 5; ++k) {
+            along_x.x[k] = 0.05F + 0.5F * static_cast<float>(k);
+            along_x.y[k] = 0.05F;
+        }
+        const Pose3d pose{0, 0.05, 0.05, 0.3, 0.02, -0.01, 0};
+        Imu3d imu{};
+        imu.gyro[0] = 0.1;
+        imu.gyro[1] = -0.2;
+        imu.gyro[2] = 0.3;
+        Odom start{0, 0.05, 0.05, 0, 0.4, -0.1};
+        const auto no_nan = [](const std::array<float, kRlObservation>& o) {
+            return std::none_of(o.begin(), o.end(), [](float v) { return std::isnan(v); });
+        };
+        const auto heights_zero = [](const std::array<float, kRlObservation>& o, int except) {
+            for (int k = 11; k < kRlObservation; ++k) {
+                if (k != except && o[static_cast<std::size_t>(k)] != 0) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        auto o = rl_observation(pose, imu, start, along_x, grid_of(*e));
+        CHECK(no_nan(o) && heights_zero(o, -1));
+        CHECK(std::abs(o[0] - 1.0F) < 1e-5F); // the first point 0.8 m away or more, as follow
+        CHECK(std::abs(o[1]) < 1e-6F && std::abs(o[2] - 1.0F) < 1e-6F);
+        CHECK(std::abs(o[3] - 2.0F) < 1e-5F);
+        CHECK(o[4] == 0.02F && o[5] == -0.01F);
+        CHECK(o[6] == 0.1F && o[7] == -0.2F && o[8] == 0.3F && o[9] == 0.4F && o[10] == -0.1F);
+
+        // 1.0 m ahead, 0.5 m left: row 5, column 2.
+        grid_cell(90, 85) = 0.8F;
+        o = rl_observation(pose, imu, start, along_x, grid_of(*e));
+        CHECK(std::abs(o[11 + 9 * 5 + 2] - 0.3F) < 1e-6F && heights_zero(o, 11 + 9 * 5 + 2));
+        // Facing +y, the same spot of the rover's frame is start (-0.45, 1.05).
+        grid_cell(90, 85) = 0.5F;
+        grid_cell(75, 90) = 0.8F;
+        Odom turned = start;
+        turned.theta = std::numbers::pi / 2;
+        o = rl_observation(pose, imu, turned, along_x, grid_of(*e));
+        CHECK(std::abs(o[11 + 9 * 5 + 2] - 0.3F) < 1e-6F && heights_zero(o, 11 + 9 * 5 + 2));
+        CHECK(o[1] < -0.99F); // the path is now on the right
+        grid_cell(75, 90) = 0.5F;
+
+        // Unknown cells and cells off the map count as 0; so does all of it if the rover's own
+        // cell is unknown. Heights are clipped to 1 m.
+        grid_cell(90, 85) = std::numeric_limits<float>::quiet_NaN();
+        o = rl_observation(pose, imu, start, along_x, grid_of(*e));
+        CHECK(no_nan(o) && heights_zero(o, -1));
+        grid_cell(90, 80) = 3.0F; // 1.0 m along_x ahead: row 5, column 4, 2.5 m higher
+        o = rl_observation(pose, imu, start, along_x, grid_of(*e));
+        CHECK(std::abs(o[11 + 9 * 5 + 4] - 1.0F) < 1e-6F && heights_zero(o, 11 + 9 * 5 + 4));
+        grid_cell(80, 80) = std::numeric_limits<float>::quiet_NaN();
+        o = rl_observation(pose, imu, start, along_x, grid_of(*e));
+        CHECK(no_nan(o) && heights_zero(o, -1));
+        std::fill(std::begin(e->h), std::end(e->h), 0.5F);
+        Odom edge = start;
+        edge.x = 7.95;
+        o = rl_observation(pose, imu, edge, along_x, grid_of(*e));
+        CHECK(no_nan(o) && heights_zero(o, -1) && o[3] == 3.0F); // and 7.9 m from the end
+
+        // One point, past the end, no path.
+        Path one{};
+        one.count = 1;
+        one.x[0] = 0.05F;
+        one.y[0] = 2.05F;
+        o = rl_observation(pose, imu, start, one, grid_of(*e));
+        CHECK(std::abs(o[0] - 2.0F) < 1e-5F && o[1] > 0.99F && std::abs(o[3] - 2.0F) < 1e-5F);
+        Odom past = start;
+        past.x = 3.05;
+        o = rl_observation(pose, imu, past, along_x, grid_of(*e));
+        CHECK(std::abs(o[3] - 1.0F) < 1e-5F && std::abs(o[0] - 1.0F) < 1e-5F);
+        o = rl_observation(pose, imu, start, Path{}, grid_of(*e));
+        CHECK(no_nan(o) && o[0] == 0 && o[2] == 1 && o[3] == 0);
+
+        // The planners' map gives the same grid.
+        const TerrainMap t = to_terrain(*e);
+        const HeightGrid g = grid_of(t);
+        CHECK(g.h == t.h && g.width == kElevationCells && g.resolution == t.resolution);
+        std::printf("rl observation ok\n");
     }
 }

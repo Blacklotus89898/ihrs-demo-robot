@@ -328,9 +328,9 @@ inline int choose(const Path* const (&paths)[kPlanners], int current) {
     return best;
 }
 
-/// Steers along the path: towards the point `lookahead` further along than the closest one.
-inline Twist follow(const Path& p, const Odom& s, double lookahead = 0.35) {
-    const Vector2 here(s.x, s.y);
+/// The point of a path (count > 0) to aim at: the first one, from the closest on, at least
+/// `lookahead` away, else the last.
+inline int aim_point(const Path& p, const Vector2& here, double lookahead) {
     const auto at = [&](int i) { return Vector2(p.x[i], p.y[i]); };
     int closest = 0;
     for (int i = 1; i < p.count; ++i) {
@@ -342,6 +342,14 @@ inline Twist follow(const Path& p, const Odom& s, double lookahead = 0.35) {
     while (target + 1 < p.count && (at(target) - here).norm() < lookahead) {
         ++target;
     }
+    return target;
+}
+
+/// Steers along the path: towards the point `lookahead` further along than the closest one.
+inline Twist follow(const Path& p, const Odom& s, double lookahead = 0.35) {
+    const Vector2 here(s.x, s.y);
+    const auto at = [&](int i) { return Vector2(p.x[i], p.y[i]); };
+    const int target = aim_point(p, here, lookahead);
     const Vector2 aim = at(target) - here;
     const double error = wrap(std::atan2(aim.y(), aim.x()) - s.theta);
     const double to_end = (at(p.count - 1) - here).norm();
