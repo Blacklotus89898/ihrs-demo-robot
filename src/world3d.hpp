@@ -30,9 +30,9 @@ inline void euler_of(const mjtNum* q, double& roll, double& pitch, double& yaw) 
 /// The model, the data and the ids sim3d needs from them.
 class World3d {
 public:
-    World3d() {
+    explicit World3d(const Ground& ground = default_ground()) : ground_(ground) {
         char error[1000] = "";
-        mjSpec* spec = mj_parseXMLString(rover_mjcf().c_str(), nullptr, error, sizeof error);
+        mjSpec* spec = mj_parseXMLString(rover_mjcf(ground_).c_str(), nullptr, error, sizeof error);
         if (spec == nullptr) {
             throw std::runtime_error(error);
         }
@@ -43,10 +43,10 @@ public:
             throw std::runtime_error(compile_error);
         }
         // MuJoCo scales height-field samples by the field's top (size[2]).
-        const std::vector<float> samples = terrain_samples();
+        const std::vector<float> samples = ground_.samples();
         if (model_->nhfielddata != static_cast<mjtSize>(samples.size())) {
             mj_deleteModel(model_);
-            throw std::runtime_error("height field size differs from terrain_samples()");
+            throw std::runtime_error("height field size differs from the ground's samples");
         }
         const auto top = static_cast<float>(model_->hfield_size[2]);
         for (std::size_t k = 0; k < samples.size(); ++k) {
@@ -72,20 +72,21 @@ public:
         return i;
     }
 
-    /// The ground MuJoCo collides with must be the one terrain_height() describes.
+    /// The ground MuJoCo collides with must be the one ground().height() describes.
     void check_terrain() const {
         const std::pair<double, double> probes[] = {{3.0, -2.0}, {-4.0, 2.5}, {6.0, 5.0}};
         for (const auto& [x, y] : probes) {
             const mjtNum from[3] = {x, y, 10};
             const mjtNum down[3] = {0, 0, -1};
             const mjtNum d = mj_ray(model_, data_, from, down, kWorldOnly, 1, -1, nullptr, nullptr);
-            if (d < 0 || std::abs(10 - d - terrain_height(x, y)) > 0.05) {
-                throw std::runtime_error("the height field is not where terrain_height() is");
+            if (d < 0 || std::abs(10 - d - ground_.height(x, y)) > 0.05) {
+                throw std::runtime_error("the height field is not where the ground is");
             }
         }
     }
 
     [[nodiscard]] double time() const { return data_->time; }
+    [[nodiscard]] const Ground& ground() const { return ground_; }
     /// One timestep. The arm's controls first move toward their targets, no faster than its
     /// motors turn: a jump in the targets would throw a held rock out of the fingers.
     void step() {
@@ -222,7 +223,7 @@ public:
         mjtNum* q = data_->qpos + model_->jnt_qposadr[model_->body_jntadr[rover_]];
         q[0] = x;
         q[1] = y;
-        q[2] = terrain_height(x, y) + kRideHeight + 0.03;
+        q[2] = ground_.height(x, y) + kRideHeight + 0.03;
         q[3] = std::cos(yaw / 2);
         q[4] = 0;
         q[5] = 0;
@@ -267,6 +268,7 @@ private:
         std::copy(arm_target_, arm_target_ + 7, data_->ctrl + arm_actuator_); // start there
     }
 
+    Ground ground_; // the model is built from it
     int rover_ = 0;
     int arm_joint_[5]{};
     int finger_[2]{};

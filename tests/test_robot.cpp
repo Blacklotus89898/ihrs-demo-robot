@@ -20,6 +20,39 @@
 #include <numbers>
 #include <cstdlib>
 
+// The world before seeds, kept verbatim: seed 0 must stay exactly this.
+static double old_height(double x, double y) {
+    struct OldHill {
+        double x, y, height, width;
+    };
+    static constexpr OldHill kHills[] = {{-4.0, 2.5, 0.9, 1.6},
+                                      {-1.0, -5.0, 1.1, 1.7},
+                                      {-5.0, -5.0, 0.7, 1.3},
+                                      {2.5, 7.5, 0.8, 1.4}};
+    double h = 0.15 + 0.15 * std::sin(0.7 * x) * std::cos(0.5 * y); // gentle rolling
+    for (const OldHill& hill : kHills) {
+        const double d2 = (x - hill.x) * (x - hill.x) + (y - hill.y) * (y - hill.y);
+        h += hill.height * std::exp(-d2 / (2 * hill.width * hill.width));
+    }
+    const double t = std::clamp(y - 2.5, 0.0, 1.0);
+    const double fade = 1 - t * t * (3 - 2 * t);
+    const double u = (x - kRidgeX) / 0.35;
+    return h + 1.2 * fade * std::exp(-u * u);
+}
+
+static double old_world_height(double x, double y) {
+    const Rock rocks[] = {{1.5, -1.5, 0.25, 0.3}, {4.5, 2.0, 0.3, 0.4}, {-2.0, 2.0, 0.2, 0.25},
+                          {2.0, 6.5, 0.3, 0.35}};
+    double h = old_height(x, y);
+    for (const Rock& r : rocks) {
+        const double d2 = ((x - r.x) * (x - r.x) + (y - r.y) * (y - r.y)) / (r.radius * r.radius);
+        if (d2 < 1) {
+            h = std::max(h, old_height(r.x, r.y) + r.height * std::sqrt(1 - d2));
+        }
+    }
+    return h;
+}
+
 #define CHECK(cond)                                                                                \
     do {                                                                                           \
         if (!(cond)) {                                                                             \
@@ -264,6 +297,33 @@ int main() {
         CHECK(world_height(r.x, r.y) > terrain_height(r.x, r.y) + 0.9 * r.height);
     }
     std::printf("terrain ok\n");
+
+    // Worlds from a seed: seed 0 is the world above, exactly; others are drawn, drivable and
+    // the same every time.
+    for (double y = -half; y <= half; y += 0.25) {
+        for (double x = -half; x <= half; x += 0.25) {
+            CHECK(make_ground(0).height(x, y) == old_height(x, y));
+            CHECK(make_ground(0).height_with_rocks(x, y) == old_world_height(x, y));
+        }
+    }
+    bool differ = false;
+    for (unsigned seed = 1; seed <= 50; ++seed) {
+        const Ground ground = make_ground(seed);
+        const Ground again = make_ground(seed);
+        CHECK(ground.drivable());
+        CHECK(ground.height(3, 0) - ground.height(1.5, 0) > 0.5); // the ridge blocks the first leg
+        for (int k = 0; k < 100; ++k) {
+            const double x = -half + 0.16 * k;
+            const double y = half - 0.13 * k;
+            CHECK(ground.height_with_rocks(x, y) == again.height_with_rocks(x, y));
+            CHECK(ground.height(x, y) >= 0 && ground.height_with_rocks(x, y) < kTerrainTop);
+            if (seed == 2 && ground.height(x, y) != make_ground(1).height(x, y)) {
+                differ = true;
+            }
+        }
+    }
+    CHECK(differ);
+    std::printf("worlds ok\n");
 
     // The 3D lidar: rings from -15 to +15 degrees, unit rays, a miss is NaN.
     double ray[3];

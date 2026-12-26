@@ -157,6 +157,7 @@ The ridge at x = 3 is too steep to climb: drive straight at it and the rover fli
 MAP=truth VIEW=1 ./run3d.sh   # plans on the real heights, with the 3D window
 AUTO=1 ./run3d.sh          # also collects the rocks near the route (see Collecting rocks)
 ROCKS=truth ./run3d.sh     # knows the rocks from the simulator, not its lidar (default: as MAP)
+SEED=7 ./run3d.sh          # another world: hills, ridge and rocks drawn from seed 7
 ```
 
 The route runs (0, 0) → (6, 0) → (6, 5) → (0, 5). The ridge cuts the first leg, so the

@@ -5,8 +5,10 @@
 //
 // Steps of 5 ms of simulated time, as fast as /sim_speed asks: 1 is real time, 0 paused.
 //
-// Usage: sim3d [--view [picture.bmp]]   --view opens a 3D window that follows the rover, and
-//                                        saves its last frame to the picture when it ends
+// Usage: sim3d [--seed N] [--view [picture.bmp]]
+//   --seed N   drives on the world of seed N (default 0, the demo's world; see make_ground)
+//   --view     opens a 3D window that follows the rover, and saves its last frame to the picture
+//              when it ends
 #include <ihrs/core/log.hpp>
 #include "lidar3d.hpp"
 #include "link.hpp"
@@ -18,8 +20,12 @@
 #include <mujoco/mujoco.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <random>
@@ -31,24 +37,39 @@
 namespace {
 
 /// The true height map, at the centres of the published cells.
-std::unique_ptr<Elevation> true_elevation() {
+std::unique_ptr<Elevation> true_elevation(const Ground& ground) {
     auto e = std::make_unique<Elevation>();
     for (int j = 0; j < e->height; ++j) {
         for (int i = 0; i < e->width; ++i) {
-            e->h[j * e->width + i] =
-                static_cast<float>(world_height(e->origin_x + (i + 0.5) * e->resolution,
-                                                e->origin_y + (j + 0.5) * e->resolution));
+            const double x = e->origin_x + (i + 0.5) * e->resolution;
+            const double y = e->origin_y + (j + 0.5) * e->resolution;
+            e->h[j * e->width + i] = static_cast<float>(ground.height_with_rocks(x, y));
         }
     }
     return e;
+}
+
+/// A seed: digits only, within unsigned.
+bool parse_seed(const char* text, unsigned& seed) {
+    if (std::isdigit(static_cast<unsigned char>(text[0])) == 0) {
+        return false;
+    }
+    char* end = nullptr;
+    errno = 0;
+    const unsigned long n = std::strtoul(text, &end, 10);
+    if (*end != '\0' || errno != 0 || n > std::numeric_limits<unsigned>::max()) {
+        return false;
+    }
+    seed = static_cast<unsigned>(n);
+    return true;
 }
 
 } // namespace
 
 class Sim3d : public ihrs::core::Node {
 public:
-    explicit Sim3d(ihrs::core::NodeHandle node)
-        : rover_(world_.id(mjOBJ_BODY, "rover")),
+    Sim3d(ihrs::core::NodeHandle node, const Ground& ground)
+        : world_(ground), rover_(world_.id(mjOBJ_BODY, "rover")),
           accel_(world_.model_->sensor_adr[world_.id(mjOBJ_SENSOR, "accel")]),
           gyro_(world_.model_->sensor_adr[world_.id(mjOBJ_SENSOR, "gyro")]), odom_(node, "/odom"),
           imu_(node, "/imu"), clock_(node, "/clock"), pose_(node, "/pose3d"),
@@ -184,7 +205,7 @@ private:
     int rover_;
     long accel_;
     long gyro_;
-    std::unique_ptr<Elevation> elevation_ = true_elevation();
+    std::unique_ptr<Elevation> elevation_ = true_elevation(world_.ground());
     std::unique_ptr<Points> points_ = std::make_unique<Points>();
     std::mt19937 random_{42};
     long steps_ = 0;
@@ -211,16 +232,27 @@ private:
 };
 
 int main(int argc, char** argv) {
-    const bool view = argc > 1 && std::string(argv[1]) == "--view";
-    const std::string picture = view && argc > 2 ? argv[2] : "";
-    if (argc > 1 && !view) {
-        std::fprintf(stderr, "usage: sim3d [--view [picture.bmp]]\n");
-        return 2;
+    bool view = false;
+    std::string picture;
+    unsigned seed = 0;
+    for (int k = 1; k < argc; ++k) {
+        const std::string arg = argv[k];
+        if (arg == "--view") {
+            view = true;
+            if (k + 1 < argc && argv[k + 1][0] != '-') {
+                picture = argv[++k];
+            }
+        } else if (arg == "--seed" && k + 1 < argc && parse_seed(argv[k + 1], seed)) {
+            ++k;
+        } else {
+            std::fprintf(stderr, "usage: sim3d [--seed N] [--view [picture.bmp]]\n");
+            return 2;
+        }
     }
     try {
         ihrs::core::Context ctx;
         ihrs::core::Executor exec(ctx);
-        Sim3d sim(ctx.create_node("sim3d"));
+        Sim3d sim(ctx.create_node("sim3d"), make_ground(seed));
         if (view) {
 #ifdef SIM3D_VIEW
             sim.open_view();

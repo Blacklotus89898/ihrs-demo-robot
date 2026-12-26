@@ -1,7 +1,7 @@
 #pragma once
 
 // The MuJoCo model of the world and the rover, as MJCF text. The height field's samples are not
-// in the text: the simulator copies terrain_samples() into the model after loading it.
+// in the text: the simulator copies the ground's samples() into the model after loading it.
 
 #include "arm.hpp"
 #include "terrain.hpp"
@@ -60,7 +60,7 @@ inline std::string rock_meshes() {
 }
 
 /// The loose rocks, dropped 1 cm above the ground.
-inline std::string loose_rocks() {
+inline std::string loose_rocks(const Ground& ground) {
     std::string xml;
     char line[400];
     const std::vector<SampleRock> rocks = sample_rocks();
@@ -72,7 +72,7 @@ inline std::string loose_rocks() {
                       "      <geom type=\"mesh\" mesh=\"rock%zu\" mass=\"%g\" group=\"0\" "
                       "contype=\"1\" conaffinity=\"5\" rgba=\".6 .52 .45 1\"/>\n"
                       "    </body>\n",
-                      k, r.x, r.y, terrain_height(r.x, r.y) + kRockHalfHeight * r.size + 0.01, k,
+                      k, r.x, r.y, ground.height(r.x, r.y) + kRockHalfHeight * r.size + 0.01, k,
                       k, r.mass);
         xml += line;
     }
@@ -169,7 +169,7 @@ inline std::string arm_actuators() {
 )";
 }
 
-inline std::string rover_mjcf() {
+inline std::string rover_mjcf(const Ground& ground = default_ground()) {
     std::string xml = R"(<mujoco model="rover">
   <option timestep="0.005" integrator="implicitfast" cone="elliptic" impratio="10"/>
   <visual><global offwidth="1280" offheight="720"/></visual>
@@ -189,15 +189,15 @@ inline std::string rover_mjcf() {
     <geom name="ground" type="hfield" hfield="terrain" group="0" material="ground"/>
 )";
     char line[512];
-    for (const Rock& r : terrain_rocks()) {
+    for (const Rock& r : ground.rocks) {
         std::snprintf(line, sizeof line,
                       "    <geom type=\"ellipsoid\" size=\"%g %g %g\" pos=\"%g %g %g\" "
                       "group=\"0\" rgba=\".45 .43 .42 1\"/>\n",
-                      r.radius, r.radius, r.height, r.x, r.y, terrain_height(r.x, r.y));
+                      r.radius, r.radius, r.height, r.x, r.y, ground.height(r.x, r.y));
         xml += line;
     }
-    const double start_z = terrain_height(kTerrainRoute[0][0], kTerrainRoute[0][1]) +
-                           kRideHeight + 0.03;
+    const double start_z =
+        ground.height(kTerrainRoute[0][0], kTerrainRoute[0][1]) + kRideHeight + 0.03;
     std::snprintf(line, sizeof line, "    <body name=\"rover\" pos=\"%g %g %g\">\n",
                   kTerrainRoute[0][0], kTerrainRoute[0][1], start_z);
     xml += line;
@@ -226,7 +226,7 @@ inline std::string rover_mjcf() {
         xml += line;
     }
     xml += "    </body>\n";
-    xml += loose_rocks(); // after the rover: its free joint stays first in qpos and qvel
+    xml += loose_rocks(ground); // after the rover: its free joint stays first in qpos and qvel
     xml += "  </worldbody>\n  <actuator>\n";
     for (const auto& w : wheels) {
         std::snprintf(line, sizeof line,
