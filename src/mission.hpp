@@ -186,6 +186,7 @@ public:
         s.steps = static_cast<int>(steps_.size());
         s.state = static_cast<int>(state_);
         s.reason = static_cast<int>(reason_);
+        s.skipped = skipped_;
         return s;
     }
 
@@ -312,6 +313,7 @@ private:
 
     void skip(MissionReason why, const char* text) {
         reason_ = why;
+        ++skipped_;
         char line[96];
         std::snprintf(line, sizeof line, "step %d skipped: %s", index_ + 1, text);
         say(line);
@@ -378,6 +380,7 @@ private:
     double elapsed_ = 0;  // running time in this step
     double idle_for_ = 0; // running time the collector has been idle in a pick
     int collected_ = 0, failed_ = 0;
+    int skipped_ = 0;
     std::optional<double> tilted_since_;
     std::optional<Goal> goal_;
     int next_waypoint_ = 0;

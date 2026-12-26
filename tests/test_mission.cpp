@@ -132,6 +132,7 @@ static void pick_done_and_skipped() {
     r.in.collector = collector(Step::Idle, 4, 2); // gave up on rock 4: skip, go on
     r.tick();
     CHECK(r.step() == 3 && r.reason() == MissionReason::PickFailed);
+    CHECK(r.mission.status(r.in.time).skipped == 1);
     CHECK(r.state() == MissionState::Running);
 }
 

@@ -23,6 +23,7 @@ struct ScenarioSpec {
     double speed{4};            // times real time
     double time_limit{240};     // simulated seconds
     std::string driver{"controller"}; // controller or rl (the learned driver, rl_driver)
+    std::string mission;              // a mission file instead of the route; empty: the route
 };
 
 /// The launch file's `driver` for a scenario's driver.
@@ -32,7 +33,7 @@ inline std::string driver_program(const std::string& driver) {
 
 inline constexpr const char* kCsvHeader =
     "seed,map,result,time_s,distance_m,climbed_m,max_roll_deg,max_pitch_deg,wins_astar,wins_prm,"
-    "wins_rrt,wins_rrtstar,switches,restarts,driver";
+    "wins_rrt,wins_rrtstar,switches,restarts,driver,steps_done,steps_skipped";
 
 namespace scenario_detail {
 
@@ -83,6 +84,11 @@ inline void set(ScenarioSpec& spec, const std::string& line) {
             throw std::invalid_argument("driver must be controller or rl, not '" + value + "'");
         }
         spec.driver = value;
+    } else if (key == "mission") {
+        if (value.empty()) {
+            throw std::invalid_argument("mission needs a file");
+        }
+        spec.mission = value;
     } else if (key == "speed") {
         spec.speed = positive(key, value);
     } else if (key == "time_limit") {
@@ -142,13 +148,30 @@ public:
 
     void restarted() { ++restarts_; }
 
+    /// The run is a mission: its status ends it (done, mission_failed), not a lap.
+    void expect_mission() { mission_ = true; }
+    void mission(const MissionStatus& m) {
+        const auto state = static_cast<MissionState>(m.state);
+        steps_done_ = state == MissionState::Done ? m.steps : std::max(0, m.step - 1);
+        steps_skipped_ = m.skipped;
+        mission_state_ = state;
+    }
+
     /// How the run ended, or nothing while it goes on: tipped (30 degrees of roll or pitch),
-    /// reached (one lap done) or timeout (past the limit, in simulated seconds).
+    /// reached (one lap done), with a mission done or mission_failed (it gave up: a time limit,
+    /// or tipping), or timeout (past the limit, in simulated seconds).
     [[nodiscard]] std::optional<std::string> result(double sim_time, double time_limit) const {
         if (std::max(max_roll_, max_pitch_) >= kTipped) {
             return "tipped";
         }
-        if (laps_ >= 1) {
+        if (mission_) {
+            if (mission_state_ == MissionState::Done) {
+                return "done";
+            }
+            if (mission_state_ == MissionState::Failed) {
+                return "mission_failed";
+            }
+        } else if (laps_ >= 1) {
             return "reached";
         }
         if (sim_time > time_limit) {
@@ -169,10 +192,12 @@ public:
     [[nodiscard]] std::string csv_row(const ScenarioSpec& spec, const std::string& result,
                                       double sim_time) const {
         char row[256];
-        std::snprintf(row, sizeof row, "%u,%s,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%s",
-                      spec.seed, spec.map.c_str(), result.c_str(), sim_time, distance_, climbed_,
+        std::snprintf(row, sizeof row,
+                      "%u,%s,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%s,%d,%d", spec.seed,
+                      spec.map.c_str(), result.c_str(), sim_time, distance_, climbed_,
                       max_roll_deg(), max_pitch_deg(), wins_[kAStar], wins_[kPrm], wins_[kRrt],
-                      wins_[kRrtStar], switches_, restarts_, spec.driver.c_str());
+                      wins_[kRrtStar], switches_, restarts_, spec.driver.c_str(), steps_done_,
+                      steps_skipped_);
         return row;
     }
 
@@ -188,4 +213,8 @@ private:
     int winner_ = -1;
     int switches_ = 0;
     int restarts_ = 0;
+    bool mission_ = false;
+    MissionState mission_state_ = MissionState::Running;
+    int steps_done_ = 0;
+    int steps_skipped_ = 0;
 };

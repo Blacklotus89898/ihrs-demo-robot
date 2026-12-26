@@ -14,7 +14,7 @@ csv=$(echo "$@" | sed 's/.*--csv \([^ ]*\).*/\1/')
 case $seed in
   1) r=reached t=40.0 ;;
   2) r=timeout t=240.0 ;;
-  3) r=reached t=60.0 ;;
+  3) r=done t=60.0 ;; # a mission done counts as reaching the end
   *) r=reached t=50.0 ;;
 esac
 printf 'seed,map,result,time_s\n%s,truth,%s,%s\n' "$seed" "$r" "$t" >"$csv"
