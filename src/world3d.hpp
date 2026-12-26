@@ -72,13 +72,15 @@ public:
         return i;
     }
 
-    /// The ground MuJoCo collides with must be the one ground().height() describes.
+    /// The ground MuJoCo collides with must be the one ground().height() describes. The rays
+    /// look at the height field alone: a rock drawn under a probe is not the ground.
     void check_terrain() const {
         const std::pair<double, double> probes[] = {{3.0, -2.0}, {-4.0, 2.5}, {6.0, 5.0}};
+        const int ground = id(mjOBJ_GEOM, "ground");
         for (const auto& [x, y] : probes) {
             const mjtNum from[3] = {x, y, 10};
             const mjtNum down[3] = {0, 0, -1};
-            const mjtNum d = mj_ray(model_, data_, from, down, kWorldOnly, 1, -1, nullptr, nullptr);
+            const mjtNum d = mj_rayHfield(model_, data_, ground, from, down, nullptr);
             if (d < 0 || std::abs(10 - d - ground_.height(x, y)) > 0.05) {
                 throw std::runtime_error("the height field is not where the ground is");
             }
