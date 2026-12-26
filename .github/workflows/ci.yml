@@ -30,7 +30,7 @@ jobs:
       - run: scripts/get_inhouseros.sh
       - run: scripts/get_mujoco.sh
       - run: cmake -B build && cmake --build build -j"$(nproc)"
-      - run: ctest --test-dir build --output-on-failure
+      - run: ctest --test-dir build -j"$(nproc)" --output-on-failure
 
   # Every test again, built with AddressSanitizer and UBSan, in real time (SPEED=1: slower
   # builds would miss the 4x timings). The programs a test script starts in the background
@@ -65,7 +65,7 @@ jobs:
           UBSAN_OPTIONS: log_path=${{ runner.temp }}/san/ubsan:print_stacktrace=1
         run: |
           mkdir -p "$RUNNER_TEMP/san"
-          ctest --test-dir build-san --output-on-failure
+          ctest --test-dir build-san --output-on-failure # one at a time: too slow side by side
       - name: No sanitizer reports
         if: always()
         run: |

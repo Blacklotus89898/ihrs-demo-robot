@@ -4,6 +4,7 @@
 set -euo pipefail
 bin="$1"
 ihrs="$(dirname "$0")/../.deps/install/bin/ihrs"
+source "$(dirname "$0")/ns.sh"
 keys="$(mktemp -u)"
 mkfifo "$keys"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "$keys"' EXIT
@@ -13,7 +14,7 @@ trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "$keys"' EXIT
 exec 3>"$keys" # keep the pipe open
 
 speed() { # the robot's speed, from /odom: time x y heading speed turn
-  "$ihrs" topic echo /odom --as f64x6 --count 1 | awk '{print $5}'
+  "$ihrs" topic echo "$(seg /odom)" --as f64x6 --count 1 | awk '{print $5}'
 }
 expect() { # expect <what> <awk condition on $1>
   local s; s="$(speed)"
@@ -37,7 +38,7 @@ printf 'q' >&3
 sleep 0.5
 
 # Without teleop, `ihrs topic pub` drives the robot the same way.
-"$ihrs" topic pub /teleop 0.3 0 --as f64x2 --segment /robot_teleop --rate 20 &
+"$ihrs" topic pub "$(seg /teleop)" 0.3 0 --as f64x2 --rate 20 &
 sleep 1.5
 expect "ihrs topic pub" 'v > 0.27 && v < 0.33'
 echo "teleop ok"

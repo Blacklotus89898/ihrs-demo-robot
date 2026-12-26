@@ -4,19 +4,20 @@
 set -euo pipefail
 bin="$1"
 ihrs="${IHRS:-$(dirname "$0")/../.deps/install/bin/ihrs}"
+source "$(dirname "$0")/ns.sh"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -f "${log:-}"' EXIT
 
 echo "== Ctrl+C on a program that runs at 1 Hz"
 "$bin/planner" & planner=$!
 sleep 0.3
-[ -e /dev/shm/robot_goal ] || { echo "planner did not start"; exit 1; }
+[ -e "/dev/shm$(seg /goal)" ] || { echo "planner did not start"; exit 1; }
 start=$(date +%s%3N)
 kill -INT "$planner"; wait "$planner"
 took=$(($(date +%s%3N) - start))
 echo "stopped after $took ms"
 # Sanitizer builds check for leaks as they exit, which takes longer: CI sets STOP_LIMIT_MS.
 [ "$took" -lt "${STOP_LIMIT_MS:-300}" ] || { echo "too slow"; exit 1; }
-[ ! -e /dev/shm/robot_goal ] || { echo "segment left behind"; exit 1; }
+[ ! -e "/dev/shm$(seg /goal)" ] || { echo "segment left behind"; exit 1; }
 
 "$bin/planner" 1 & planner=$! # first on purpose: nothing it needs is running
 sleep 0.5
@@ -35,7 +36,7 @@ list="$("$ihrs" topic list)"
 echo "$list"
 for topic in /odom /imu /scan /map /cmd_vel /cmd_vel_auto /goal /clock \
   /path_astar /path_prm /path_rrt /path_rrtstar /path /decision; do
-  grep -Eq "^$topic .* alive " <<<"$list" || { echo "missing: $topic"; exit 1; }
+  alive_in "$list" "$topic" || { echo "missing: $topic"; exit 1; }
 done
 
 grep -q "following" "$log" || { echo "the arbiter chose no path"; cat "$log"; exit 1; }
@@ -59,8 +60,8 @@ kill -9 "$sim"; sleep 1
 sleep 0.5
 
 echo "== simulated time: paused, then 4 times as fast"
-clock() { "$ihrs" topic echo /clock --as f64x2 --count 1 | tail -1 | cut -d' ' -f1; }
-speed() { "$ihrs" topic pub /sim_speed "$1" --as f64 --segment /robot_sim_speed --count 1 >/dev/null; }
+clock() { "$ihrs" topic echo "$(seg /clock)" --as f64x2 --count 1 | tail -1 | cut -d' ' -f1; }
+speed() { "$ihrs" topic pub "$(seg /sim_speed)" "$1" --as f64 --count 1 >/dev/null; }
 speed 0; sleep 0.3
 a=$(clock); sleep 1; b=$(clock)
 echo "paused: $a -> $b"

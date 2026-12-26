@@ -80,6 +80,8 @@ if(TARGET sim3d)
   add_test(NAME arm_teleop
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)
+  # It checks rates per real second, which other tests running alongside would lower.
+  set_tests_properties(drive3d PROPERTIES RUN_SERIAL TRUE)
   foreach(map truth sensors)
     add_test(NAME drive3d_route_${map}
              COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d_route.sh $<TARGET_FILE_DIR:sim3d> ${map})

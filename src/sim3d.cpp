@@ -83,7 +83,7 @@ public:
 #endif
     }
 
-    static constexpr double kMaxSpeed = 4.0;
+    static constexpr double kMaxSpeed = 16.0;
 
 #ifdef SIM3D_VIEW
     /// Opens the 3D window; it is drawn about 30 times per real second.

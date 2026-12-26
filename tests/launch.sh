@@ -7,6 +7,7 @@ set -euo pipefail
 bin="$(cd "$1" && pwd)"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 ihrs="${IHRS:-$root/.deps/install/bin/ihrs}"
+source "$(dirname "$0")/ns.sh"
 log="$(mktemp)"
 trap 'kill $(jobs -p) 2>/dev/null || true; wait; rm -f "$log"' EXIT
 export SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software # viewers without a screen
@@ -22,7 +23,7 @@ wait_for() {
 pid_of() { grep -oP "^launch: $1 started \(pid \K[0-9]+" "$log" | tail -1; }
 alive() { # every topic named has a live publisher
   local list; list="$("$ihrs" topic list)"
-  for topic in "$@"; do grep -Eq "^$topic .* alive " <<<"$list" || return 1; done
+  for topic in "$@"; do alive_in "$list" "$topic" || return 1; done
 }
 wait_alive() {
   for _ in $(seq 300); do alive "$@" && return 0; sleep 0.1; done
@@ -31,8 +32,8 @@ wait_alive() {
 stop() { # Ctrl+C: exit 0, nothing left
   kill -INT "$1"
   wait "$1" || { echo "launch exited with $?"; tail -20 "$log"; exit 1; }
-  left="$(ls /dev/shm | grep -c '^robot_' || true)"
-  [ "$left" == 0 ] || { echo "segments left behind: $(ls /dev/shm | grep '^robot_')"; exit 1; }
+  left="$(mine | grep -c . || true)"
+  [ "$left" == 0 ] || { echo "segments left behind: $(mine)"; exit 1; }
 }
 
 echo "== the robot"

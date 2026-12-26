@@ -20,7 +20,7 @@ git clone https://github.com/Blacklotus89898/ihrs-demo-robot.git && cd ihrs-demo
 scripts/get_inhouseros.sh   # builds InHouseROS v0.14.0 into .deps/ (a few minutes)
 scripts/get_mujoco.sh       # optional: MuJoCo 4.2.0 for the 3D rover
 cmake -B build && cmake --build build -j
-ctest --test-dir build      # optional: under 2 minutes
+ctest --test-dir build -j8  # optional: about 30 s
 ```
 
 Then one of:
@@ -80,7 +80,8 @@ wanders; PRM and RRT* are the smoothest and usually win. Near a goal, all four a
 `mux` follows the keyboard while `teleop` keeps sending, and the controller otherwise. In
 `build/teleop`, press `t` to take control, `w`/`s`/`a`/`d` or the arrow keys to drive, space
 to stop, and `t` again to give control back. `p` pauses the simulator, `+` and `-` double or
-halve its speed (¼ to 4 times real time).
+halve its speed (¼ to 16 times real time). `sim` keeps up with 16 times; `sim3d` runs as
+fast as the CPU allows, about 11 times on an 8-core desktop.
 
 ## Simulated time
 
@@ -325,12 +326,14 @@ ihrs topic pub /teleop 0.3 0 --as f64x2 --segment /robot_teleop   # drive withou
 In `ihrs topic list` and `top`, each topic's publisher is `alive`, `dead`, or `stalled 3.2s`:
 running, but its loop has not turned for that long.
 
-`ctest --test-dir build` checks the steering, the map and each planner's path around the
+`ctest --test-dir build -j8` runs the tests side by side: each test's programs have their own
+shared-memory segments (`ROBOT_NS`, set by `tests/ns.sh`), so they do not meet. Only
+`drive3d`, which measures rates per real second, runs alone. It checks the steering, the map and each planner's path around the
 pillar, drives a lap while the arbiter, the controller, the mux and the simulator are killed
 with `kill -9` and restarted, and drives with `teleop` through a pipe. With MuJoCo, it also
 drives `sim3d` and checks its topics, its stop without commands and its pause, then lets the
 rover drive itself around the ridge to (6, 0), once on the real map and once on what its lidar
-saw, never tilting 30 degrees, with `viewer3d` running offscreen, and collects two rocks
+saw, never tilting 30 degrees, with `viewer3d` running without a screen, and collects two rocks
 through every program: one with `collector --auto`, one on `/collect -1`. Slow builds
 (sanitizers) can run these in real time: `SPEED=1 tests/drive3d_route.sh <build folder> sensors`,
 `SPEED=1 tests/collect.sh <build folder> truth`. `BOTH=1 tests/collect.sh build sensors` tries

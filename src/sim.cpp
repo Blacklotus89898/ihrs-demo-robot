@@ -30,7 +30,7 @@ public:
         clock_.publish({state_.time, speed_});
     }
 
-    static constexpr double kMaxSpeed = 4.0;
+    static constexpr double kMaxSpeed = 16.0;
 
 private:
     static constexpr double kStep = 0.005;          // s of simulated time
