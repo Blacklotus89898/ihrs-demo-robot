@@ -78,6 +78,9 @@ enable_testing()
 add_executable(test_robot tests/test_robot.cpp)
 target_link_libraries(test_robot PRIVATE ihrs::algo)
 add_test(NAME robot COMMAND test_robot)
+add_executable(test_mission tests/test_mission.cpp)
+target_link_libraries(test_mission PRIVATE ihrs::algo)
+add_test(NAME mission_steps COMMAND test_mission)
 add_executable(test_rl_parity tests/test_rl_parity.cpp) # the observation, Python against C++
 target_link_libraries(test_rl_parity PRIVATE ihrs::algo)
 add_test(NAME rl_parity
