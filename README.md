@@ -300,7 +300,8 @@ return            # back to where the mission started
 goals, asks the collector for rocks with `/collect` and follows its `/detour`, and prints each
 step (`step 2/5: pick nearest`, under `[planner]`, the launch file's name for it). A mistake in the file stops it before anything
 starts, with the line (`tour.mission:2: unknown step 'fly'`). `/mission_status` holds the step,
-how many there are, running / paused / done / failed / aborted, why, and how many were skipped. From another terminal:
+how many there are, running / paused / done / failed / aborted, why, and how many were
+skipped. From another terminal:
 
 ```bash
 # 1 pause, 2 resume, 3 abort
@@ -320,6 +321,16 @@ stays and holds the rover there; Ctrl+C ends it all. `tests/mission.sh` runs the
 about 90 simulated seconds on the demo's world, with a rock in the bin) and an abort. Not yet:
 `scan`, `place x y z` (the arm only drops rocks in the bin), branches or loops; the design is
 [docs/design/missions.md](docs/design/missions.md).
+
+With `mission = missions/tour.mission` in a scenario, the tour on seeds 1 to 20, `sensors`, x4,
+4 at a time (4 minutes on 8 cores):
+
+```
+reached 20 of 20 (100%), median time 105.6 s     # done counts as reached
+```
+
+All 20 were done, none failed or tipped (largest pitch 16.9 degrees); 3 skipped their pickup
+(seeds 5, 7 and 20) and went on. The slowest took 175 s, against the median's 106.
 
 ### Scenarios: many worlds, unattended
 
