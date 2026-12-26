@@ -5,6 +5,7 @@
 # the bin. Then a second mission, aborted with /mission_cmd 3 during its first drive, must say
 # aborted and hold the rover still. At the end all programs exit cleanly and leave no segment.
 # Usage: mission.sh <folder with the programs>; LOGS=<folder> keeps the logs.
+# SPEED=1 runs in real time (for slow builds such as sanitizers).
 set -euo pipefail
 bin="$1"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -27,7 +28,7 @@ pids=()
 start() { "$bin/$1" "${@:2}" >"$logs/$1${2:+_$2}.log" 2>&1 & pids+=($!); }
 start sim3d
 sleep 0.5
-speed=4
+speed="${SPEED:-4}"
 "$ihrs" topic pub "$(seg /sim_speed)" "$speed" --as f64 --count 1 >/dev/null
 start terrain_map --source truth
 start rock_detector --source truth
