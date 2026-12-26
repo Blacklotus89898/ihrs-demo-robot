@@ -11,8 +11,9 @@
 //              when it ends
 //   --dump-model writes the world's model to <base>.mjb (MuJoCo's binary format, heights
 //              included) and its true heights to <base>.heights (160 x 160 float32, as on
-//              /elevation_true), and the controls it starts with to <base>.ctrl (float64,
-//              the arm stowed), then exits: for training a driver outside the stack
+//              /elevation_true), the planners' costs on them to <base>.cost (uint8, as on
+//              /terrain with --source truth) and the controls it starts with to <base>.ctrl
+//              (float64, the arm stowed), then exits: for training a driver outside the stack
 #include <ihrs/core/log.hpp>
 #include "lidar3d.hpp"
 #include "link.hpp"
@@ -41,8 +42,8 @@
 
 namespace {
 
-/// Writes the world's model, true heights and starting controls (the arm stowed) for
-/// `--dump-model`; false if a file cannot be written.
+/// Writes the world's model, true heights, the planners' costs on them and the starting
+/// controls (the arm stowed) for `--dump-model`; false if a file cannot be written.
 bool dump_model(const Ground& ground, const std::string& base) {
     const std::string heights = base + ".heights";
     const std::string model = base + ".mjb";
@@ -52,6 +53,14 @@ bool dump_model(const Ground& ground, const std::string& base) {
     const bool written = f != nullptr && std::fwrite(e->h, sizeof(float), cells, f) == cells;
     if (f == nullptr || std::fclose(f) != 0 || !written) {
         ihrs::core::log::error("cannot write %s", heights.c_str());
+        return false;
+    }
+    const std::string costs = base + ".cost";
+    const auto terrain = std::make_unique<TerrainMap>(to_terrain(*e));
+    std::FILE* t = std::fopen(costs.c_str(), "wb");
+    const bool mapped = t != nullptr && std::fwrite(terrain->cost, 1, cells, t) == cells;
+    if (t == nullptr || std::fclose(t) != 0 || !mapped) {
+        ihrs::core::log::error("cannot write %s", costs.c_str());
         return false;
     }
     const World3d world(ground);
