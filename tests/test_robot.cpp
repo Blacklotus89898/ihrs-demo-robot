@@ -1284,14 +1284,169 @@ int main() {
         std::printf("collector ok\n");
     }
 
+    // Carrying a rock to a spot (/carry). The rover sits at the origin facing +x, level, its
+    // body 0.2 m above ground at z 0; rock 5 lies 0.55 m ahead, in the arm's reach.
+    {
+        constexpr double kBody = 0.2;
+        const auto rocks_at = [](std::vector<std::array<double, 3>> list) { // id, x, y
+            Rocks r;
+            for (const auto& [id, x, y] : list) {
+                r.rock[r.count++] = {static_cast<std::int32_t>(id), 0, static_cast<float>(x),
+                                     static_cast<float>(y), 0.04f, 0.08f};
+            }
+            return r;
+        };
+        const auto fresh = [&] {
+            CollectorInput in{};
+            in.pose.z = kBody;
+            in.rocks = rocks_at({{5, 0.55, 0}});
+            return in;
+        };
+        const auto tick = [](CollectorInput& in, double time) -> CollectorInput& {
+            in.time = time;
+            in.odom.time = time;
+            in.request.reset();
+            in.carry.reset();
+            return in;
+        };
+        const auto is = [](const Collector& c, Step want) {
+            return c.state(0).state == static_cast<int>(want);
+        };
+        // From a /carry at t 0 to the end of OverBin (t 17.1), with the rock held.
+        const auto pick_up = [&](Collector& c, CollectorInput& in, double x, double y) {
+            tick(in, 0).carry = CarryRequest{-1, x, y};
+            c.step(in);
+            CHECK(is(c, Step::Above));
+            c.step(tick(in, 3));
+            CHECK(is(c, Step::Down));
+            c.step(tick(in, 5));
+            in.arm.pad[0] = 6;
+            in.arm.pad[1] = 6;
+            c.step(tick(in, 5.1));
+            CHECK(is(c, Step::Lift));
+            in.arm.opening = 0.05;
+            in.arm.pad[0] = 4;
+            in.arm.pad[1] = 4;
+            c.step(tick(in, 8.1));
+            CHECK(is(c, Step::Deck));
+            c.step(tick(in, 11.1));
+            CHECK(is(c, Step::OverBin));
+            return c.step(tick(in, 17.1));
+        };
+
+        // carry_sets_down: the spot is in reach; no drive, the rock goes down where it lay
+        // (its centre 0.04 m up, the fingers closed 0.01 m under it) plus 0.02 m.
+        Collector c;
+        CollectorInput in = fresh();
+        CollectorOutput out = pick_up(c, in, 0.5, 0.25);
+        CHECK(is(c, Step::Carry));
+        CHECK(out.say.find("carrying rock 5 to (0.50, 0.25)") != std::string::npos);
+        c.step(tick(in, 17.2));
+        CHECK(is(c, Step::Lower));
+        out = c.step(tick(in, 20.2)); // over the deck first, then down
+        CHECK(out.arm);
+        const auto low = arm_tip(out.arm->joint);
+        CHECK(std::abs(low[0] - 0.5) < 1e-3 && std::abs(low[1] - 0.25) < 1e-3);
+        CHECK(std::abs(low[2] - (0.04 - kBody - Collector::kBelow + Collector::kPlaceAbove)) <
+              1e-3);
+        CHECK(out.arm->opening == 0);
+        out = c.step(tick(in, 23.2));
+        CHECK(is(c, Step::Open) && out.arm->opening == kMaxOpening);
+        c.step(tick(in, 26.2));
+        CHECK(is(c, Step::Stow));
+        out = c.step(tick(in, 29.2));
+        CollectorState st = c.state(29.2);
+        CHECK(st.state == static_cast<int>(Step::Idle) && st.placed == 1 && st.collected == 0);
+        CHECK(out.say.find("rock 5 set down") != std::string::npos);
+        CHECK(out.detour && out.detour->active == 0);
+
+        // collect_after_carry: /collect -1 skips the rock just set down, and drops the next
+        // in the bin as before.
+        in.rocks = rocks_at({{5, 0.5, 0.25}, {6, 0.58, 0}});
+        in.arm = ArmState{};
+        tick(in, 30).request = -1;
+        c.step(in);
+        CHECK(c.state(30).target == 6 && is(c, Step::Above));
+        c.step(tick(in, 33));
+        c.step(tick(in, 35));
+        in.arm.pad[0] = 6;
+        in.arm.pad[1] = 6;
+        c.step(tick(in, 35.1));
+        in.arm.opening = 0.05;
+        in.arm.pad[0] = 4;
+        in.arm.pad[1] = 4;
+        c.step(tick(in, 38.1));
+        c.step(tick(in, 41.1));
+        c.step(tick(in, 47.1));
+        CHECK(is(c, Step::Release));
+
+        // carry_drives: a spot 3 m ahead; the rover stops 0.5 m short of it, the rock held
+        // over the bin all the way.
+        Collector far;
+        in = fresh();
+        out = pick_up(far, in, 3, 0);
+        CHECK(is(far, Step::Carry));
+        CHECK(out.detour && out.detour->active == 1);
+        CHECK(std::abs(out.detour->x - 2.5) < 1e-6 && std::abs(out.detour->y) < 1e-6);
+        in.odom.speed = 0.3;
+        in.odom.x = in.pose.x = 1.2;
+        out = far.step(tick(in, 20));
+        CHECK(is(far, Step::Carry) && out.arm);
+        ArmCommand held = arm_over_bin();
+        held.opening = 0;
+        for (int k = 0; k < 5; ++k) {
+            CHECK(std::abs(out.arm->joint[k] - held.joint[k]) < 1e-6);
+        }
+        CHECK(out.arm->opening == 0);
+        in.odom.speed = 0;
+        in.odom.x = in.pose.x = 2.48;
+        far.step(tick(in, 30));
+        CHECK(is(far, Step::Lower));
+
+        // carry_slip: the grip lost on the way for 0.5 s: given up, not tried again.
+        Collector slip;
+        in = fresh();
+        pick_up(slip, in, 3, 0);
+        in.arm.pad[0] = in.arm.pad[1] = 0;
+        slip.step(tick(in, 18));
+        CHECK(is(slip, Step::Carry));
+        out = slip.step(tick(in, 18.6));
+        st = slip.state(18.6);
+        CHECK(st.state == static_cast<int>(Step::Idle) && st.failed == 1 && st.placed == 0);
+        CHECK(out.say.find("dropped rock 5 on the way") != std::string::npos);
+
+        // carry_refused: a spot on the planners' map's blocked cells, one near the map's
+        // edge, and a /carry while busy.
+        Collector refuse;
+        in = fresh();
+        in.blocked = [](double x, double y) { return std::hypot(x - 3, y) < 0.3; };
+        tick(in, 0).carry = CarryRequest{-1, 3, 0};
+        out = refuse.step(in);
+        CHECK(is(refuse, Step::Idle));
+        CHECK(out.say.find("no free place to set it down at (3.00, 0.00)") != std::string::npos);
+        in.blocked = nullptr;
+        in.area = std::array<double, 4>{-5, -5, 3.5, 3.5};
+        tick(in, 1).carry = CarryRequest{-1, 3, 0};
+        out = refuse.step(in);
+        CHECK(is(refuse, Step::Idle) && out.say.find("no free place") != std::string::npos);
+        tick(in, 2).request = -1;
+        refuse.step(in);
+        tick(in, 2.1).carry = CarryRequest{-1, 0, 0};
+        out = refuse.step(in);
+        CHECK(out.say.find("busy with rock 5, /carry ignored") != std::string::npos);
+        CHECK(refuse.state(2.1).target == 5);
+        std::printf("carry ok\n");
+    }
+
     // The collector's line in viewer3d's panel.
     {
         CHECK(collector_line(std::nullopt) == "NO /COLLECTOR");
         CollectorState idle{};
         idle.collected = 2;
-        CHECK(collector_line(idle) == "COLLECTOR: IDLE  IN BIN 2  GAVE UP 0");
-        const CollectorState busy{3.0, static_cast<int>(Step::Lift), 4, 2, 1, 1, 0};
-        CHECK(collector_line(busy) == "COLLECTOR: LIFT ROCK 4  TRY 2  IN BIN 1  GAVE UP 1");
+        CHECK(collector_line(idle) == "COLLECTOR: IDLE  IN BIN 2  GAVE UP 0  PLACED 0");
+        const CollectorState busy{3.0, static_cast<int>(Step::Lift), 4, 2, 1, 1, 3};
+        CHECK(collector_line(busy) ==
+              "COLLECTOR: LIFT ROCK 4  TRY 2  IN BIN 1  GAVE UP 1  PLACED 3");
         CollectorState odd{};
         odd.state = 99; // not a step
         CHECK(collector_line(odd).find("COLLECTOR: ?") == 0);

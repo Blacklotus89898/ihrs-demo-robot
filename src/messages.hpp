@@ -213,7 +213,13 @@ struct CollectorState {
     std::int32_t tries{0};   // of the current pickup, from 1
     std::int32_t collected{0};
     std::int32_t failed{0}; // pickups given up
-    std::int32_t pad{0};
+    std::int32_t placed{0}; // rocks carried and set down (/carry)
+};
+
+/// A /carry: pick a rock (-1 the nearest, else its id) and set it down at (x, y).
+struct CarryRequest {
+    double rock{-1};
+    double x{0}, y{0};
 };
 
 /// What a mission is doing (src/mission.hpp). step: from 1, 0 before the first; state: a
