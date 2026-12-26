@@ -295,8 +295,9 @@ build/scenario scenarios/route.scenario seed=7 map=truth   # one run; exit 0 if 
 scripts/sweep.sh scenarios/route.scenario 1 50             # seeds 1 to 50, side by side
 ```
 
-A scenario file holds `seed`, `map` (`truth` or `sensors`), `speed` (times real time) and
-`time_limit` (simulated seconds); `key=value` on the command line overrides it. A run ends as
+A scenario file holds `seed`, `map` (`truth` or `sensors`), `speed` (times real time),
+`time_limit` (simulated seconds) and `driver` (`controller` or `rl`, the learned driver below);
+`key=value` on the command line overrides it. A run ends as
 `reached` (one lap done), `tipped` (30 degrees of roll or pitch), `timeout`, or `failed` (a
 program the stack needs gave up). The row has the time, the distance driven, the metres
 climbed, the largest roll and pitch, the decisions each planner won, how often the winner
@@ -319,19 +320,33 @@ seed 14 `sim3d` refused a sound world because a rock sat where it checks the gro
 2 tipped over once in three runs, with 4 runs at once; alone it reaches the end. See
 [docs/design/scenarios.md](docs/design/scenarios.md).
 
-### Training a driver (Python, in progress)
+### The learned driver
 
-A learned driver for rough ground is on its way: the network chooses speed and turn from a
-patch of the height map ahead, its tilt and the path, where `controller` uses one rule. It is
-trained outside the stack, in Python, on the very worlds `sim3d` drives in:
+`rl_driver` drives the rover with a small neural network instead of `controller`'s rule: from
+a 9 × 9 patch of the height map ahead, its tilt, gyro, speed and the path, it chooses speed and
+turn 20 times a second. The planners and the arbiter still choose the path. Choose it with
+`driver`:
 
 ```bash
-./build/sim3d --seed 1000 --dump-model /tmp/w   # /tmp/w.mjb, .heights, .cost and .ctrl
+./run3d.sh driver=rl_driver                                   # on screen
+build/scenario scenarios/route.scenario seed=7 driver=rl     # one run; the CSV says which driver
 ```
 
-The training environment and how to set it up are in [training/](training/README.md); none of
-it is needed to build or run the demo. The design, and how it will be judged against today's
-controller, is [docs/design/rl-driver.md](docs/design/rl-driver.md).
+It was trained for 15 minutes on a laptop, in Python, on the very worlds `sim3d` drives in
+(seeds 1000–1199), and is judged on seeds 1–50, which it never saw. Both drivers, `sensors`,
+x4, 4 at a time:
+
+| | Reached the end | Median time | Median worst tilt | Largest tilt |
+|---|---|---|---|---|
+| `controller` | 50 of 50 | 49.0 s | 12.3° | 24.5° |
+| `rl_driver` | 50 of 50 | 41.2 s | 12.1° | 13.5° |
+
+It is faster on 48 of the 50 worlds. Its median tilt is hardly lower, since the route's slopes
+set most of it, but its worst moment on any world is 13.5°, where the controller once leaned
+24.5°, near the 25° at which it slows to 30%. The network is `policies/rough_ground.txt`
+(plain numbers, read by `src/mlp.hpp`). Training it again, and watching its generations race,
+is in [training/](training/README.md); none of it is needed to build or run the demo. The
+design is [docs/design/rl-driver.md](docs/design/rl-driver.md).
 
 ## Run it
 
