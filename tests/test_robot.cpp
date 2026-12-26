@@ -11,8 +11,12 @@
 #include "../src/rock_detection.hpp"
 #include "../src/scenario.hpp"
 #include "../src/rl_observation.hpp"
+#include "../src/mlp.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
 #include <array>
 #include <limits>
 #include <stdexcept>
@@ -1329,5 +1333,65 @@ int main() {
         const HeightGrid g = grid_of(t);
         CHECK(g.h == t.h && g.width == kElevationCells && g.resolution == t.resolution);
         std::printf("rl observation ok\n");
+    }
+    {
+        // The network file: a small hand-made one, then each way a file can be wrong.
+        const std::string file = std::filesystem::temp_directory_path() /
+                                 ("ihrs_mlp_" + std::to_string(::getpid()) + ".txt");
+        auto write = [&](const std::string& text) { std::ofstream(file) << text; };
+        auto values = [](int n, const char* v) {
+            std::string joined;
+            for (int k = 0; k < n; ++k) {
+                joined += std::string(k ? " " : "") + v;
+            }
+            return joined;
+        };
+        // 92 inputs, mean 0, std 2, clip 10; one layer that passes inputs 0 and 1 through, plus
+        // biases 0.25 and 0.
+        std::string w0 = "1 " + values(kRlObservation - 1, "0");
+        std::string w1 = "0 1 " + values(kRlObservation - 2, "0");
+        const std::string head = "mlp 1\nobs_mean " + values(kRlObservation, "0") +
+                                 "\nobs_std " + values(kRlObservation, "2") + "\nobs_clip 10\n";
+        const std::string good =
+            head + "layer 2 " + std::to_string(kRlObservation) + " none\n" + w0 + "\n" + w1 +
+            "\n0.25 0\n";
+        std::string error;
+        write(good);
+        auto mlp = Mlp::load(file, error);
+        CHECK(mlp.has_value() && error.empty());
+        std::array<float, kRlObservation> o{};
+        o[0] = 1.0F;  // 0.5 after the std, + 0.25
+        o[1] = -1.0F; // -0.5
+        auto action = mlp->act(o);
+        CHECK(std::abs(action[0] - 0.75F) < 1e-6F && std::abs(action[1] + 0.5F) < 1e-6F);
+        o[0] = 100.0F; // 50, clipped to 10 at the input and to 1 at the output
+        o[1] = -100.0F;
+        action = mlp->act(o);
+        CHECK(action[0] == 1.0F && action[1] == -1.0F);
+        write("mlp 1\nlayer 2 92 tanh\n"); // no statistics, and a tanh output
+        action = mlp->act(std::array<float, kRlObservation>{}); // the old one is unchanged
+        CHECK(std::abs(action[0] - 0.25F) < 1e-6F);
+
+        auto fails = [&](const std::string& text, const char* why) {
+            write(text);
+            error.clear();
+            const auto bad = Mlp::load(file, error);
+            if (bad.has_value() || error.empty()) {
+                std::fprintf(stderr, "mlp: accepted a file with %s\n", why);
+                std::exit(1);
+            }
+        };
+        fails(good.substr(0, good.size() / 2), "a cut-off end");
+        fails("mlp 2\n" + good.substr(6), "an unknown format");
+        fails(head + "layer 2 91 none\n" + w0 + "\n" + w1 + "\n0.25 0\n", "wrong sizes");
+        fails(head + "layer 3 92 none\n" + w0 + "\n" + w1 + "\n" + w1 + "\n0 0 0\n",
+              "three outputs");
+        fails(head + "layer 2 92 relu\n" + w0 + "\n" + w1 + "\n0.25 0\n", "an unknown activation");
+        fails(head, "no layers");
+        fails(good + "1 2 3\n", "numbers left over");
+        std::filesystem::remove(file);
+        error.clear();
+        CHECK(!Mlp::load(file, error).has_value() && error.find(file) != std::string::npos);
+        std::printf("mlp ok\n");
     }
 }
