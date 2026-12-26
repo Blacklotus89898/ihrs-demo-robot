@@ -46,6 +46,12 @@ status=0
 tail -1 "$tmp/r.csv" | grep -Eq '^0,truth,(reached|tipped|timeout|failed),.*,rl,0,0,0$' ||
   { echo "bad row: $(tail -1 "$tmp/r.csv")"; exit 1; }
 
+printf 'seed,map,result\n0,truth,reached\n' >"$tmp/old.csv" # other columns: refused, kept
+status=0
+"$bin/scenario" "$tmp/lap.scenario" --csv "$tmp/old.csv" 2>"$tmp/err" || status=$?
+[ "$status" == 2 ] && grep -q "other columns" "$tmp/err" && [ "$(wc -l <"$tmp/old.csv")" == 2 ] ||
+  { echo "old csv: exit $status, said $(cat "$tmp/err")"; exit 1; }
+
 tour="$(cd "$(dirname "$0")/.." && pwd)/missions/tour.mission"
 status=0
 "$bin/scenario" "$tmp/lap.scenario" mission="$tour" --csv "$tmp/r.csv" || status=$?

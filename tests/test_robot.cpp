@@ -410,6 +410,10 @@ int main() {
         CHECK(parse_scenario("mission = missions/tour.mission # the tour\n", {}).mission ==
               "missions/tour.mission");
         CHECK(parse_scenario("", {}).mission.empty());
+        CHECK(header_matches(kCsvHeader));
+        CHECK(header_matches(std::string(kCsvHeader) + "\r")); // written on Windows
+        CHECK(!header_matches("seed,map,result,time_s,distance_m"));
+        CHECK(!header_matches(""));
     }
 
     // Run statistics: distance and climb, tilt, the planners' wins, and the end of a run.

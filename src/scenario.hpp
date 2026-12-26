@@ -35,6 +35,14 @@ inline constexpr const char* kCsvHeader =
     "seed,map,result,time_s,distance_m,climbed_m,max_roll_deg,max_pitch_deg,wins_astar,wins_prm,"
     "wins_rrt,wins_rrtstar,switches,restarts,driver,steps_done,steps_skipped,skipped_no_rock";
 
+/// Whether a CSV's first line is this version's header (rows of other columns must not mix).
+inline bool header_matches(std::string first_line) {
+    if (!first_line.empty() && first_line.back() == '\r') {
+        first_line.pop_back();
+    }
+    return first_line == kCsvHeader;
+}
+
 namespace scenario_detail {
 
 inline std::string trim(const std::string& s) {

@@ -10,7 +10,8 @@
 //   --csv       the file to append to (default scenarios.csv); a new one gets the header
 //   --view      opens sim3d's 3D window (else no window at all)
 // Exit status: 0 when the rover reached the end of its lap or did its mission, 1 otherwise, 2
-// for a bad file or option. Each run has its own topics (ROBOT_NS=s<seed>_<pid>), so runs can go side by side.
+// for a bad file or option, or a --csv of other columns. Each run has its own topics
+// (ROBOT_NS=s<seed>_<pid>), so runs can go side by side.
 #include <ihrs/core/log.hpp>
 #include "link.hpp"
 #include "mission.hpp"
@@ -327,6 +328,15 @@ int main(int argc, char** argv) {
     } catch (const std::invalid_argument& e) {
         std::fprintf(stderr, "scenario: %s\n", e.what());
         return 2;
+    }
+
+    { // a CSV of other columns (an older version's) is not mixed with this one's rows
+        std::ifstream in(csv);
+        std::string first;
+        if (in && std::getline(in, first) && !header_matches(first)) {
+            std::fprintf(stderr, "scenario: %s has other columns: use a new file\n", csv.c_str());
+            return 2;
+        }
     }
 
     // Before any topic: they take their segments from it.

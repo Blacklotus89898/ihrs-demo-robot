@@ -355,7 +355,8 @@ the stack needs gave up). The row has the time, the distance driven, the metres 
 largest roll and pitch, the decisions each planner won, how often the winner changed, the
 restarts, the driver, and for a mission the steps done and skipped, and how many of those for
 want of a rock. `sweep.sh` counts `done`
-as reaching the end. Each run has its own topics, so runs do not meet.
+as reaching the end. `scenario` will not append to a CSV whose header has other columns (an
+older version's): it stops before the run, and asks for a new file. Each run has its own topics, so runs do not meet.
 
 A nightly CI job (`.github/workflows/nightly.yml`) sweeps seeds 1 to 20 and fails when fewer
 than 18 reach the end (`MIN_REACHED=18 scripts/sweep.sh ...`); the CSV is kept with each run.
