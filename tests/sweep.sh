@@ -35,4 +35,11 @@ for p in "${paths[@]}"; do
   [ "$(cut -d, -f1 "$dir/out.csv" | tr '\n' ' ')" = "seed 1 2 3 4 " ] ||
     { echo "with $a: rows not one per seed, sorted:"; cat "$dir/out.csv"; exit 1; }
 done
+# MIN_REACHED: fewer runs than that reaching the end fails the sweep (for a nightly job).
+BUILD="$dir/build" MIN_REACHED=3 "$root/scripts/sweep.sh" "$dir/s.scenario" 1 4 2 "$dir/out.csv" \
+  >/dev/null || { echo "3 reached, MIN_REACHED=3: should pass"; exit 1; }
+status=0
+BUILD="$dir/build" MIN_REACHED=4 "$root/scripts/sweep.sh" "$dir/s.scenario" 1 4 2 "$dir/out.csv" \
+  >/dev/null || status=$?
+[ "$status" -eq 1 ] || { echo "3 reached, MIN_REACHED=4: exit $status, not 1"; exit 1; }
 echo "sweep ok"

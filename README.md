@@ -302,6 +302,9 @@ program the stack needs gave up). The row has the time, the distance driven, the
 climbed, the largest roll and pitch, the decisions each planner won, how often the winner
 changed, and the restarts. Each run has its own topics, so runs do not meet.
 
+A nightly CI job (`.github/workflows/nightly.yml`) sweeps seeds 1 to 20 and fails when fewer
+than 18 reach the end (`MIN_REACHED=18 scripts/sweep.sh ...`); the CSV is kept with each run.
+
 Seeds 1 to 50 on `sensors` at x4, 4 at a time (5 minutes on 8 cores):
 
 ```

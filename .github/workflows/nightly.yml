@@ -1,0 +1,44 @@
+name: Nightly sweep
+
+# The 3D rover on 20 drawn worlds (scripts/sweep.sh): fails when fewer than 18 reach the end
+# of their lap, so a change that breaks some worlds is noticed without anyone watching. Also
+# runs by hand from the Actions tab. The CSV of the runs is kept with each run.
+on:
+  schedule:
+    - cron: "17 6 * * *" # 06:17 UTC, every night
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        # As in ci.yml: a time limit and retries, the package servers are sometimes very slow.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          packages="build-essential cmake libsdl2-dev"
+          download() {
+            sudo timeout 90 apt-get update &&
+              sudo timeout 90 apt-get install -y --no-upgrade --download-only $packages
+          }
+          download || download || download
+          sudo apt-get install -y --no-upgrade --no-download $packages
+      - run: scripts/get_inhouseros.sh
+      - run: scripts/get_mujoco.sh
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j"$(nproc)"
+      - name: Sweep
+        env:
+          MIN_REACHED: "18"
+        run: scripts/sweep.sh scenarios/route.scenario 1 20 2 sweep.csv
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sweep
+          path: sweep.csv
+          if-no-files-found: ignore
