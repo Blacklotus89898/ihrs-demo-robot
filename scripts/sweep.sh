@@ -5,8 +5,9 @@
 #   jobs         runs at a time (default: cores / 4, at least 1: each run is a dozen programs)
 #   results.csv  default sweep.csv
 # BUILD=<folder> takes the programs from there (default build).
+# MIN_REACHED=N fails the sweep (exit 1) when fewer than N runs reach the end of their lap.
 set -euo pipefail
-[ $# -ge 3 ] || { sed -n 4,7p "$0" | sed 's/^# //'; exit 2; }
+[ $# -ge 3 ] || { sed -n 4,8p "$0" | sed 's/^# //'; exit 2; }
 file="$1"
 first="$2"
 count="$3"
@@ -38,3 +39,9 @@ median="$(tail -n +2 "$out" | awk -F, '$3 == "reached" { print $4 }' | sort -n |
 tail -n +2 "$out" | awk -F, -v median="$median" '{ n++; if ($3 == "reached") r++ }
   END { printf "reached %d of %d (%d%%), median time %s s\n", r, n, n ? 100 * r / n : 0, median }'
 echo "rows in $out"
+if [ -n "${MIN_REACHED:-}" ]; then
+  [[ "$MIN_REACHED" =~ ^[0-9]+$ ]] || { echo "MIN_REACHED must be a number"; exit 2; }
+  reached="$(tail -n +2 "$out" | awk -F, '$3 == "reached"' | wc -l)"
+  [ "$reached" -ge "$MIN_REACHED" ] ||
+    { echo "only $reached reached the end, $MIN_REACHED needed"; exit 1; }
+fi
