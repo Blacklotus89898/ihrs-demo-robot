@@ -5,13 +5,17 @@
 //
 // Steps of 5 ms of simulated time, as fast as /sim_speed asks: 1 is real time, 0 paused.
 //
-// Usage: sim3d [--seed N] [--view [picture.bmp]]
+// Usage: sim3d [--seed N] [--view [picture.bmp]] [--dump-model <base>]
 //   --seed N   drives on the world of seed N (default 0, the demo's world; see make_ground)
 //   --view     opens a 3D window that follows the rover, and saves its last frame to the picture
 //              when it ends
+//   --dump-model writes the world's model to <base>.mjb (MuJoCo's binary format, heights
+//              included) and its true heights to <base>.heights (160 x 160 float32, as on
+//              /elevation_true), then exits: for training a driver outside the stack
 #include <ihrs/core/log.hpp>
 #include "lidar3d.hpp"
 #include "link.hpp"
+#include "terrain_mapping.hpp"
 #include "world3d.hpp"
 #ifdef SIM3D_VIEW
 #include "view3d.hpp"
@@ -36,17 +40,29 @@
 
 namespace {
 
-/// The true height map, at the centres of the published cells.
-std::unique_ptr<Elevation> true_elevation(const Ground& ground) {
-    auto e = std::make_unique<Elevation>();
-    for (int j = 0; j < e->height; ++j) {
-        for (int i = 0; i < e->width; ++i) {
-            const double x = e->origin_x + (i + 0.5) * e->resolution;
-            const double y = e->origin_y + (j + 0.5) * e->resolution;
-            e->h[j * e->width + i] = static_cast<float>(ground.height_with_rocks(x, y));
-        }
+/// Writes the world's model and true heights for `--dump-model`; false if a file cannot be
+/// written.
+bool dump_model(const Ground& ground, const std::string& base) {
+    const std::string heights = base + ".heights";
+    const std::string model = base + ".mjb";
+    const std::unique_ptr<Elevation> e = true_elevation(ground);
+    const auto cells = static_cast<std::size_t>(e->width * e->height);
+    std::FILE* f = std::fopen(heights.c_str(), "wb");
+    const bool written = f != nullptr && std::fwrite(e->h, sizeof(float), cells, f) == cells;
+    if (f == nullptr || std::fclose(f) != 0 || !written) {
+        ihrs::core::log::error("cannot write %s", heights.c_str());
+        return false;
     }
-    return e;
+    const World3d world(ground);
+    std::remove(model.c_str()); // an old file must not pass for a new one
+    mj_saveModel(world.model_, model.c_str(), nullptr, 0);
+    std::FILE* check = std::fopen(model.c_str(), "rb");
+    if (check == nullptr) {
+        ihrs::core::log::error("cannot write %s", model.c_str());
+        return false;
+    }
+    std::fclose(check);
+    return true;
 }
 
 /// A seed: digits only, within unsigned.
@@ -235,6 +251,7 @@ int main(int argc, char** argv) {
     bool view = false;
     std::string picture;
     unsigned seed = 0;
+    std::string dump;
     for (int k = 1; k < argc; ++k) {
         const std::string arg = argv[k];
         if (arg == "--view") {
@@ -244,12 +261,18 @@ int main(int argc, char** argv) {
             }
         } else if (arg == "--seed" && k + 1 < argc && parse_seed(argv[k + 1], seed)) {
             ++k;
+        } else if (arg == "--dump-model" && k + 1 < argc && argv[k + 1][0] != '-') {
+            dump = argv[++k];
         } else {
-            std::fprintf(stderr, "usage: sim3d [--seed N] [--view [picture.bmp]]\n");
+            std::fprintf(stderr, "usage: sim3d [--seed N] [--view [picture.bmp]] "
+                                 "[--dump-model <base>]\n");
             return 2;
         }
     }
     try {
+        if (!dump.empty()) {
+            return dump_model(make_ground(seed), dump) ? 0 : 1;
+        }
         ihrs::core::Context ctx;
         ihrs::core::Executor exec(ctx);
         Sim3d sim(ctx.create_node("sim3d"), make_ground(seed));

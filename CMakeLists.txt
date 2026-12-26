@@ -84,6 +84,8 @@ if(TARGET sim3d)
   add_test(NAME rocks_sim COMMAND test_rocks_sim)
   add_test(NAME collect_sim COMMAND test_collect_sim)
   add_test(NAME world_sim COMMAND test_world_sim)
+  add_test(NAME dump_model
+           COMMAND ${PROJECT_SOURCE_DIR}/tests/dump_model.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME collector COMMAND ${PROJECT_SOURCE_DIR}/tests/collector.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME arm_teleop
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
