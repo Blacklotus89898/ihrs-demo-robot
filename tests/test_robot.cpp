@@ -316,6 +316,11 @@ int main() {
         const Ground again = make_ground(seed);
         CHECK(ground.drivable());
         CHECK(ground.height(3, 0) - ground.height(1.5, 0) > 0.5); // the ridge blocks the first leg
+        for (const Rock& r : ground.rocks) { // corners stay clear of the rover's margin
+            for (const auto& c : kTerrainRoute) {
+                CHECK(std::hypot(r.x - c[0], r.y - c[1]) - r.radius >= 0.8);
+            }
+        }
         for (int k = 0; k < 100; ++k) {
             const double x = -half + 0.16 * k;
             const double y = half - 0.13 * k;
