@@ -17,7 +17,7 @@ On Ubuntu 22.04 or later (other Linux: the same tools by their names there):
 ```bash
 sudo apt install build-essential cmake git curl libsdl2-dev tmux
 git clone https://github.com/Blacklotus89898/ihrs-demo-robot.git && cd ihrs-demo-robot
-scripts/get_inhouseros.sh   # builds InHouseROS v0.14.0 into .deps/ (a few minutes)
+scripts/get_inhouseros.sh   # builds InHouseROS v0.15.0 into .deps/ (a few minutes)
 scripts/get_mujoco.sh       # optional: MuJoCo 4.2.0 for the 3D rover
 cmake -B build && cmake --build build -j
 ctest --test-dir build -j8  # optional: about 30 s
@@ -283,6 +283,34 @@ the right with the collector's target ringed in orange, and what the collector i
 the decision:
 
 ![viewer3d during a pickup: rock 0 in the bin, rock 1 lifted onto the deck and ringed on the right](docs/viewer3d-collect.png)
+
+### Scenarios: many worlds, unattended
+
+One run on one world shows little. `sim3d --seed N` drives on a world drawn from the seed (its
+hills, how high the ridge is and where it ends, its rocks); seed 0 is the demo's. `scenario`
+runs the whole 3D stack once on a world, with no window, ends the run, and appends one CSV row:
+
+```bash
+build/scenario scenarios/route.scenario seed=7 map=truth   # one run; exit 0 if it reached the end
+scripts/sweep.sh scenarios/route.scenario 1 50             # seeds 1 to 50, side by side
+```
+
+A scenario file holds `seed`, `map` (`truth` or `sensors`), `speed` (times real time) and
+`time_limit` (simulated seconds); `key=value` on the command line overrides it. A run ends as
+`reached` (one lap done), `tipped` (30 degrees of roll or pitch), `timeout`, or `failed` (a
+program the stack needs gave up). The row has the time, the distance driven, the metres
+climbed, the largest roll and pitch, the decisions each planner won, how often the winner
+changed, and the restarts. Each run has its own topics, so runs do not meet.
+
+A first sweep, seeds 1 to 8 on `sensors` at x4 (2 at a time, 2 minutes):
+
+```
+reached 6 of 8 (75%), median time 50.65 s
+```
+
+Seeds 3 and 8 time out: on 8 the rover stops after 11 m. Finding out why, one seed at a time
+(`SEED=8 VIEW=1 ./run3d.sh`), is what the sweep is for. See
+[docs/design/scenarios.md](docs/design/scenarios.md).
 
 ## Run it
 

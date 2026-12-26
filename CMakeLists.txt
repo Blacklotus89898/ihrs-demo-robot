@@ -48,6 +48,9 @@ if(IHRS_DEMO_MUJOCO AND mujoco_FOUND)
   target_link_libraries(test_rocks_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
   add_executable(test_collect_sim tests/test_collect_sim.cpp) # a pickup, without messaging
   target_link_libraries(test_collect_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
+  add_executable(scenario src/scenario.cpp) # one unattended run of the 3D stack
+  target_link_libraries(scenario PRIVATE ihrs::bridge)
+  target_compile_definitions(scenario PRIVATE DEMO_DIR="${PROJECT_SOURCE_DIR}")
   add_executable(test_world_sim tests/test_world_sim.cpp) # drawn worlds in MuJoCo
   target_link_libraries(test_world_sim PRIVATE ihrs::bridge ihrs::algo mujoco::mujoco)
   # MuJoCo's headers are not ours to warn about.
@@ -75,6 +78,7 @@ add_test(NAME drive COMMAND ${PROJECT_SOURCE_DIR}/tests/drive.sh $<TARGET_FILE_D
 add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME launch COMMAND ${PROJECT_SOURCE_DIR}/tests/launch.sh $<TARGET_FILE_DIR:sim>)
+add_test(NAME sweep COMMAND ${PROJECT_SOURCE_DIR}/tests/sweep.sh) # with a stand-in scenario
 if(TARGET sim3d)
   add_test(NAME arm_sim COMMAND test_arm_sim)
   add_test(NAME rocks_sim COMMAND test_rocks_sim)
@@ -84,6 +88,8 @@ if(TARGET sim3d)
   add_test(NAME arm_teleop
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)
+  add_test(NAME scenario COMMAND ${PROJECT_SOURCE_DIR}/tests/scenario.sh $<TARGET_FILE_DIR:sim3d>)
+  set_tests_properties(scenario PROPERTIES RUN_SERIAL TRUE) # a whole stack, twice
   # It checks rates per real second, which other tests running alongside would lower.
   set_tests_properties(drive3d PROPERTIES RUN_SERIAL TRUE)
   foreach(map truth sensors)

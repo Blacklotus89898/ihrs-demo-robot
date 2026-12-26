@@ -9,16 +9,20 @@
 #include "../src/arm.hpp"
 #include "../src/collector.hpp"
 #include "../src/rock_detection.hpp"
+#include "../src/scenario.hpp"
 
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <memory>
 #include <cmath>
 #include <vector>
 #include <cstdio>
 #include <numbers>
 #include <cstdlib>
+#include <cstring>
 
 // The world before seeds, kept verbatim: seed 0 must stay exactly this.
 static double old_height(double x, double y) {
@@ -324,6 +328,72 @@ int main() {
     }
     CHECK(differ);
     std::printf("worlds ok\n");
+
+    // Scenario files: key = value lines, # comments; the command line wins.
+    {
+        const ScenarioSpec spec = parse_scenario(
+            "# the route\nseed = 7\nmap = truth   # real heights\n\n  speed=8\n",
+            {"time_limit=30", "seed=9"});
+        CHECK(spec.seed == 9 && spec.map == "truth" && spec.speed == 8 && spec.time_limit == 30);
+        const ScenarioSpec plain = parse_scenario("", {});
+        CHECK(plain.seed == 0 && plain.map == "sensors" && plain.speed == 4 &&
+              plain.time_limit == 240);
+        const auto rejects = [](const std::string& text, const std::string& word) {
+            try {
+                (void)parse_scenario(text, {});
+            } catch (const std::invalid_argument& e) {
+                return std::string(e.what()).find(word) != std::string::npos;
+            }
+            return false;
+        };
+        CHECK(rejects("colour = red\n", "colour"));
+        CHECK(rejects("speed = fast\n", "speed"));
+        CHECK(rejects("speed = 0\n", "speed"));
+        CHECK(rejects("time_limit = -5\n", "time_limit"));
+        CHECK(rejects("seed = -1\n", "seed"));
+        CHECK(rejects("map = moon\n", "map"));
+        CHECK(rejects("seed 7\n", "seed 7"));
+    }
+
+    // Run statistics: distance and climb, tilt, the planners' wins, and the end of a run.
+    {
+        RunStats stats;
+        CHECK(!stats.result(10, 240));
+        stats.pose({0, 0, 0, 0, 0, 0, 0});
+        stats.pose({1, 3, 4, 1, 5 * degree, -12 * degree, 0});
+        stats.pose({2, 3, 4, 0.5, 0, 3 * degree, 0});
+        CHECK(std::abs(stats.distance() - 5) < 1e-9);
+        CHECK(std::abs(stats.climbed() - 1) < 1e-9);
+        CHECK(std::abs(stats.max_roll_deg() - 5) < 1e-9);
+        CHECK(std::abs(stats.max_pitch_deg() - 12) < 1e-9);
+        for (const int winner : {0, 0, 2, -1, 2, 3}) {
+            Decision d;
+            d.winner = winner;
+            stats.decision(d);
+        }
+        CHECK(stats.wins(kAStar) == 2 && stats.wins(kPrm) == 0 && stats.wins(kRrt) == 2 &&
+              stats.wins(kRrtStar) == 1);
+        CHECK(stats.switches() == 2);
+        stats.restarted();
+        CHECK(!stats.result(239, 240));
+        CHECK(stats.result(241, 240) == "timeout");
+        stats.goal({6, 0, 1, 0});
+        CHECK(!stats.result(100, 240));
+        stats.goal({0, 0, 0, 1});
+        CHECK(stats.result(100, 240) == "reached");
+        ScenarioSpec spec;
+        spec.seed = 7;
+        spec.map = "truth";
+        const std::string row = stats.csv_row(spec, "reached", 100);
+        CHECK(row.rfind("7,truth,reached,100.0,5.00,1.00,5.0,12.0,2,0,2,1,2,1", 0) == 0);
+        CHECK(std::count(row.begin(), row.end(), ',') == 13);
+        CHECK(std::count(kCsvHeader, kCsvHeader + std::strlen(kCsvHeader), ',') == 13);
+        RunStats tipping;
+        tipping.goal({0, 0, 0, 1});
+        tipping.pose({5, 1, 1, 0, 0, 31 * degree, 0});
+        CHECK(tipping.result(5, 240) == "tipped"); // tipping over counts, even after the lap
+    }
+    std::printf("scenario ok\n");
 
     // The 3D lidar: rings from -15 to +15 degrees, unit rays, a miss is NaN.
     double ray[3];

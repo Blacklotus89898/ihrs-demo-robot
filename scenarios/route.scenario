@@ -1,0 +1,6 @@
+# One lap of the route, planned on what the lidar saw. scripts/sweep.sh runs it over many seeds;
+# scenario takes it alone: build/scenario scenarios/route.scenario seed=7
+seed = 0          # the world: 0 is the demo's, others are drawn (sim3d --seed)
+map = sensors     # truth: plans on the real heights
+speed = 4         # times real time
+time_limit = 240  # simulated seconds
