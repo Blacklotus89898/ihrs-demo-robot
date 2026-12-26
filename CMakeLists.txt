@@ -83,6 +83,7 @@ add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE
 add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME launch COMMAND ${PROJECT_SOURCE_DIR}/tests/launch.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME sweep COMMAND ${PROJECT_SOURCE_DIR}/tests/sweep.sh) # with a stand-in scenario
+add_test(NAME proxmox_lxc COMMAND ${PROJECT_SOURCE_DIR}/tests/proxmox_lxc.sh) # stand-in ssh, pct
 if(TARGET sim3d)
   add_test(NAME arm_sim COMMAND test_arm_sim)
   add_test(NAME rocks_sim COMMAND test_rocks_sim)
