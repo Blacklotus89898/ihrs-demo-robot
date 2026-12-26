@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -54,10 +55,14 @@ public:
         return {x, y, static_cast<int>(next_), laps_};
     }
 
-    /// Moves on to the next waypoint if the robot is at the current one.
-    bool advance(const Odom& s) {
+    /// Moves on to the next waypoint if the robot is at the current one, or at `instead`: the
+    /// spot the planners aim at when the waypoint itself is blocked (see reachable_goal).
+    bool advance(const Odom& s, std::optional<std::pair<double, double>> instead = {}) {
         const Goal g = goal();
-        if (std::hypot(g.x - s.x, g.y - s.y) > arrived_) {
+        const bool at_goal = std::hypot(g.x - s.x, g.y - s.y) <= arrived_;
+        const bool at_spot =
+            instead && std::hypot(instead->first - s.x, instead->second - s.y) <= arrived_;
+        if (!at_goal && !at_spot) {
             return false;
         }
         next_ = (next_ + 1) % points_.size();

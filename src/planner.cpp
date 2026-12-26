@@ -4,16 +4,21 @@
 // Usage: planner [laps] [--3d]   (laps default: until Ctrl+C)
 #include <ihrs/core/log.hpp>
 #include "link.hpp"
+#include "planning.hpp"
 #include "robot.hpp"
 #include "terrain.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <optional>
+#include <utility>
 
 class Planner : public ihrs::core::Node {
 public:
-    Planner(ihrs::core::Executor& exec, ihrs::core::NodeHandle node, int laps, Route route)
+    Planner(ihrs::core::Executor& exec, ihrs::core::NodeHandle node, int laps, Route route,
+            bool hills)
         : route_(std::move(route)), goal_(node, "/goal"),
           odom_(node, "/odom",
                 [this, &exec, laps](const Odom& o) {
@@ -21,7 +26,7 @@ public:
                     if (detour_.active != 0 && now_ - detour_seen_ > kDetourTimeout) {
                         end_detour(); // its sender stopped sending: gone
                     }
-                    if (detour_.active != 0 || !route_.advance(o)) {
+                    if (detour_.active != 0 || !route_.advance(o, spot())) {
                         return; // on a detour the route waits
                     }
                     const Goal g = route_.goal();
@@ -32,12 +37,32 @@ public:
                     }
                 }),
           detour_in_(node, "/detour", [this](const Detour& d) { on_detour(d); },
-                     ihrs::ipc::Start::Latest) {}
+                     ihrs::ipc::Start::Latest) {
+        if (hills) { // to know when the next corner is blocked, as the path planners do
+            terrain_in_ = std::make_unique<Input<TerrainMap>>(
+                node, "/terrain", [this](const TerrainMap& m) { terrain_ = terrain_of(m); },
+                ihrs::ipc::Start::Latest);
+        }
+    }
 
     // Once is enough: readers that start later ask for the latest goal.
     void on_init() override { goal_.publish(route_.goal()); }
 
 private:
+    /// Where the path planners aim when the route's goal is inside a rock's margin; nothing
+    /// when it is free or the terrain is not known yet.
+    [[nodiscard]] std::optional<std::pair<double, double>> spot() const {
+        if (!terrain_) {
+            return std::nullopt;
+        }
+        const Goal g = route_.goal();
+        const Vector2 s = reachable_goal(*terrain_, Vector2(g.x, g.y));
+        if (s == Vector2(g.x, g.y)) {
+            return std::nullopt;
+        }
+        return std::pair{s.x(), s.y()};
+    }
+
     /// A side trip: its goal while active, the route's again when it ends.
     void on_detour(const Detour& d) {
         detour_seen_ = now_;
@@ -73,6 +98,8 @@ private:
     Output<Goal> goal_;
     Input<Odom> odom_;
     Input<Detour> detour_in_;
+    std::unique_ptr<Input<TerrainMap>> terrain_in_;
+    std::optional<Terrain> terrain_;
 };
 
 int main(int argc, char** argv) {
@@ -95,6 +122,6 @@ int main(int argc, char** argv) {
         route3d.emplace_back(p[0], p[1]);
     }
     Planner planner(exec, ctx.create_node("planner"), laps,
-                    hills ? Route(route3d, 0.4) : Route(room));
+                    hills ? Route(route3d, 0.4) : Route(room), hills);
     run(exec, planner, 1);
 }
