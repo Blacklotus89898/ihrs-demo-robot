@@ -4,6 +4,7 @@
 
 [set]
 build = ../build          # the programs, relative to this file
+seed = 0                  # the world: 0 is the demo's, others are drawn from the seed
 map = sensors             # truth: plans on the real heights instead of what its lidar saw
 rocks = ${map}            # truth: knows the rocks from the simulator, not its lidar
 view =                    # --view: opens sim3d's 3D window
@@ -14,7 +15,7 @@ path = ${build}
 restart = on-failure
 
 [sim3d]
-run = sim3d ${view}
+run = sim3d --seed ${seed} ${view}
 watch = /odom 2s
 required = true           # without the simulator nothing works: stop everything
 

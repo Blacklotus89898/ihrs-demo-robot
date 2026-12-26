@@ -7,6 +7,7 @@
 # VIEW=1 ./run3d.sh        opens sim3d's 3D window
 # AUTO=1 ./run3d.sh        collects the rocks near the route by itself (else on /collect)
 # ROCKS=truth ./run3d.sh   knows the rocks from the simulator, not its lidar (default: as MAP)
+# SEED=7 ./run3d.sh        drives on the world drawn from seed 7 (default 0, the demo's)
 cd "$(dirname "$0")" || exit 1
 values=()
 for name in MAP ROCKS; do
@@ -15,6 +16,10 @@ for name in MAP ROCKS; do
     { echo "$name must be truth or sensors"; exit 2; }
   [ -n "$value" ] && values+=("${name,,}=$value")
 done
+if [ -n "${SEED:-}" ]; then
+  [[ "$SEED" =~ ^[0-9]+$ ]] || { echo "SEED must be a number"; exit 2; }
+  values+=("seed=$SEED")
+fi
 [ -n "${VIEW:-}" ] && values+=(view=--view)
 [ -n "${AUTO:-}" ] && values+=(auto=--auto)
 [ -x build/sim3d ] || { echo "sim3d was not built (MuJoCo missing: scripts/get_mujoco.sh)"; exit 1; }
