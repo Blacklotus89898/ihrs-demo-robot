@@ -10,7 +10,7 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 
 list(APPEND CMAKE_PREFIX_PATH ${PROJECT_SOURCE_DIR}/.deps/install) # scripts/get_inhouseros.sh
-find_package(InHouseROS 0.13 REQUIRED)
+find_package(InHouseROS 0.14 REQUIRED)
 
 foreach(program sim controller planner mux teleop mapper path_planner arbiter
         elevation_mapper terrain_map rock_detector collector)
@@ -71,6 +71,7 @@ add_test(NAME robot COMMAND test_robot)
 add_test(NAME drive COMMAND ${PROJECT_SOURCE_DIR}/tests/drive.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE_DIR:sim>)
+add_test(NAME launch COMMAND ${PROJECT_SOURCE_DIR}/tests/launch.sh $<TARGET_FILE_DIR:sim>)
 if(TARGET sim3d)
   add_test(NAME arm_sim COMMAND test_arm_sim)
   add_test(NAME rocks_sim COMMAND test_rocks_sim)

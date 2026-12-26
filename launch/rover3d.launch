@@ -1,0 +1,72 @@
+# The rover on the hills: ./run3d.sh, or
+# ihrs launch launch/rover3d.launch map=truth view=--view auto=--auto
+# A program that crashes, or whose watched topic stops beating, is restarted.
+
+[set]
+build = ../build          # the programs, relative to this file
+map = sensors             # truth: plans on the real heights instead of what its lidar saw
+rocks = ${map}            # truth: knows the rocks from the simulator, not its lidar
+view =                    # --view: opens sim3d's 3D window
+auto =                    # --auto: collects the rocks near the route by itself
+
+[defaults]
+path = ${build}
+restart = on-failure
+
+[sim3d]
+run = sim3d ${view}
+watch = /odom 2s
+required = true           # without the simulator nothing works: stop everything
+
+[elevation_mapper]
+run = elevation_mapper    # even on map=truth: viewer3d shows what the lidar saw
+after = /odom             # sim3d creates /odom and /pose3d first
+watch = /elevation 3s
+
+[terrain_map]
+run = terrain_map --source ${map}
+watch = /terrain 3s
+
+[rock_detector]
+run = rock_detector --source ${rocks}
+watch = /rocks 3s
+
+[mux]
+run = mux
+watch = /cmd_vel 3s
+
+[controller]
+run = controller --3d
+watch = /cmd_vel_auto 3s
+
+[planner]
+run = planner --3d
+watch = /goal 3s
+
+[arbiter]
+run = arbiter
+watch = /decision 3s
+
+[collector]
+run = collector ${auto}
+watch = /collector 3s
+
+[viewer3d]
+run = viewer3d --map ${map}
+optional = true           # built only with SDL2
+
+[astar]
+run = path_planner astar --3d
+watch = /path_astar 5s    # planners may think for a while between beats
+
+[prm]
+run = path_planner prm --3d
+watch = /path_prm 5s
+
+[rrt]
+run = path_planner rrt --3d
+watch = /path_rrt 5s
+
+[rrtstar]
+run = path_planner rrtstar --3d
+watch = /path_rrtstar 5s

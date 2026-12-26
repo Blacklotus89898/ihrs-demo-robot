@@ -1,0 +1,55 @@
+# The 2D robot crossing the room, with its viewer: ./run.sh, or
+# ihrs launch launch/robot.launch
+# A program that crashes, or whose watched topic stops beating, is restarted.
+
+[set]
+build = ../build          # the programs, relative to this file
+
+[defaults]
+path = ${build}
+restart = on-failure
+
+[sim]
+run = sim
+watch = /odom 2s
+required = true           # without the simulator nothing works: stop everything
+
+[mux]
+run = mux
+watch = /cmd_vel 3s
+
+[controller]
+run = controller
+watch = /cmd_vel_auto 3s
+
+[planner]
+run = planner
+watch = /goal 3s
+
+[mapper]
+run = mapper
+watch = /map 3s
+
+[arbiter]
+run = arbiter
+watch = /decision 3s
+
+[viewer]
+run = viewer
+optional = true           # built only with SDL2
+
+[astar]
+run = path_planner astar
+watch = /path_astar 5s    # planners may think for a while between beats
+
+[prm]
+run = path_planner prm
+watch = /path_prm 5s
+
+[rrt]
+run = path_planner rrt
+watch = /path_rrt 5s
+
+[rrtstar]
+run = path_planner rrtstar
+watch = /path_rrtstar 5s

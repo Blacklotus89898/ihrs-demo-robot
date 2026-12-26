@@ -11,10 +11,12 @@ if [ -n "${TMUX:-}" ]; then
   back="$(tmux display-message -p "tmux switch-client -c '#{client_tty}' -t '#{session_id}'")"
 fi
 
+log="$(mktemp)" # the launch's output, for the arbiter's pane
 tmux new-session -d -s robot -x 120 -y 30 -e "PATH=$PATH" \
-  "trap : INT; SKIP=arbiter ./run.sh; $back; tmux kill-session -t robot"
-# Which planner the robot follows, and every planner's score.
-tmux split-window -d -h -t robot "build/arbiter"
+  "trap : INT; ./run.sh 2>&1 | tee -i '$log'; rm -f '$log'; $back; tmux kill-session -t robot"
+# Which planner the robot follows, and every planner's score: the arbiter's lines.
+tmux split-window -d -h -t robot \
+  "tail -n +1 -F '$log' 2>/dev/null | grep --line-buffered '^\[arbiter\] ' | cut -c11-"
 # /odom: time, x, y, heading, speed, turn rate    /cmd_vel: speed, turn rate
 # /imu: time, acceleration, turn rate             /goal: x, y, waypoint, laps
 tmux split-window -d -t robot \
