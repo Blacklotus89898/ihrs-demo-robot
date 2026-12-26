@@ -9,6 +9,7 @@ trap 'rm -rf "$dir"' EXIT
 "$bin/sim3d" --seed 3 --dump-model "$dir/a" >/dev/null
 [ -s "$dir/a.mjb" ] || { echo "no model"; exit 1; }
 [ "$(stat -c %s "$dir/a.heights")" -eq 102400 ] || { echo "heights: not 160 x 160 floats"; exit 1; }
+[ "$(stat -c %s "$dir/a.ctrl")" -eq 88 ] || { echo "controls: not 11 doubles"; exit 1; }
 "$bin/sim3d" --dump-model "$dir/b" --seed 3 >/dev/null
 cmp -s "$dir/a.heights" "$dir/b.heights" || { echo "seed 3 twice: different heights"; exit 1; }
 "$bin/sim3d" --seed 4 --dump-model "$dir/c" >/dev/null

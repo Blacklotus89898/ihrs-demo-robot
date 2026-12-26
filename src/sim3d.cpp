@@ -11,7 +11,8 @@
 //              when it ends
 //   --dump-model writes the world's model to <base>.mjb (MuJoCo's binary format, heights
 //              included) and its true heights to <base>.heights (160 x 160 float32, as on
-//              /elevation_true), then exits: for training a driver outside the stack
+//              /elevation_true), and the controls it starts with to <base>.ctrl (float64,
+//              the arm stowed), then exits: for training a driver outside the stack
 #include <ihrs/core/log.hpp>
 #include "lidar3d.hpp"
 #include "link.hpp"
@@ -40,8 +41,8 @@
 
 namespace {
 
-/// Writes the world's model and true heights for `--dump-model`; false if a file cannot be
-/// written.
+/// Writes the world's model, true heights and starting controls (the arm stowed) for
+/// `--dump-model`; false if a file cannot be written.
 bool dump_model(const Ground& ground, const std::string& base) {
     const std::string heights = base + ".heights";
     const std::string model = base + ".mjb";
@@ -62,6 +63,14 @@ bool dump_model(const Ground& ground, const std::string& base) {
         return false;
     }
     std::fclose(check);
+    const std::string controls = base + ".ctrl";
+    const auto nu = static_cast<std::size_t>(world.model_->nu);
+    std::FILE* c = std::fopen(controls.c_str(), "wb");
+    const bool all = c != nullptr && std::fwrite(world.data_->ctrl, sizeof(mjtNum), nu, c) == nu;
+    if (c == nullptr || std::fclose(c) != 0 || !all) {
+        ihrs::core::log::error("cannot write %s", controls.c_str());
+        return false;
+    }
     return true;
 }
 
