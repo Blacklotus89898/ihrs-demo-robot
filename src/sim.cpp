@@ -1,6 +1,7 @@
 // The robot: turns speed commands into motion in steps of 5 ms of simulated time, and scans
 // the room with its lidar 10 times per simulated second. Publishes the simulated time on
 // /clock and runs as fast as /sim_speed asks: 1 is real time, 2 twice as fast, 0 paused.
+#include <ihrs/core/log.hpp>
 #include "link.hpp"
 #include "robot.hpp"
 #include "world.hpp"
@@ -40,7 +41,8 @@ private:
     void set_speed(double speed) {
         speed = std::clamp(speed, 0.0, kMaxSpeed); // NaN is not a speed: keep the old one
         if (speed == speed && speed != speed_) {
-            speed == 0 ? std::printf("sim: paused\n") : std::printf("sim: speed x%g\n", speed);
+            speed == 0 ? ihrs::core::log::info("paused")
+                       : ihrs::core::log::info("speed x%g", speed);
             std::fflush(stdout);
             speed_ = speed;
             target_ = state_.time; // no catching up after a pause

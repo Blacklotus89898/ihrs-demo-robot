@@ -4,6 +4,7 @@
 // arm through /arm_auto (the mux passes it on in arm auto mode). Publishes /collector (what it
 // is doing) and prints each step.
 // Usage: collector [--auto]
+#include <ihrs/core/log.hpp>
 #include "collector.hpp"
 #include "link.hpp"
 #include "planning.hpp"
@@ -67,10 +68,10 @@ public:
         // Until the rover, its arm and the rocks are known, a /collect waits.
         if (!heard_pose_ || !heard_odom_ || !heard_arm_ || !heard_rocks_) {
             if (in_->request && !said_waiting_) {
-                std::printf("waiting for%s%s%s%s before /collect\n", heard_pose_ ? "" : " /pose3d",
-                            heard_odom_ ? "" : " /odom", heard_arm_ ? "" : " /arm_state",
-                            heard_rocks_ ? "" : " /rocks");
-                std::fflush(stdout);
+                ihrs::core::log::info("waiting for%s%s%s%s before /collect",
+                                      heard_pose_ ? "" : " /pose3d", heard_odom_ ? "" : " /odom",
+                                      heard_arm_ ? "" : " /arm_state",
+                                      heard_rocks_ ? "" : " /rocks");
                 said_waiting_ = true;
             }
             state_.publish(collector_.state(in_->time));
@@ -79,8 +80,7 @@ public:
         const CollectorOutput out = collector_.step(*in_);
         in_->request.reset();
         if (!out.say.empty()) {
-            std::printf("%s\n", out.say.c_str());
-            std::fflush(stdout);
+            ihrs::core::log::info("%s", out.say.c_str());
         }
         if (out.arm) {
             arm_.publish(*out.arm);

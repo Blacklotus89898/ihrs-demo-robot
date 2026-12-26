@@ -2,6 +2,7 @@
 // the rover round its route on the hills, which the ridge cuts across. A /detour (from the
 // collector) replaces the route's goal while it is active; then the route goes on.
 // Usage: planner [laps] [--3d]   (laps default: until Ctrl+C)
+#include <ihrs/core/log.hpp>
 #include "link.hpp"
 #include "robot.hpp"
 #include "terrain.hpp"
@@ -25,8 +26,7 @@ public:
                     }
                     const Goal g = route_.goal();
                     goal_.publish(g);
-                    std::cout << "next: waypoint " << g.waypoint << ", laps done: " << g.lap
-                              << std::endl;
+                    ihrs::core::log::info("next: waypoint %d, laps done: %d", g.waypoint, g.lap);
                     if (laps > 0 && g.lap >= laps) {
                         exec.stop();
                     }
@@ -50,19 +50,17 @@ private:
         detour_ = d;
         if (d.active != 0) {
             goal_.publish(detour_goal(d, route_.goal().lap));
-            std::printf("planner: detour to (%.2f, %.2f)\n", d.x, d.y);
+            ihrs::core::log::info("detour to (%.2f, %.2f)", d.x, d.y);
         } else if (was_active) {
             end_detour();
             return;
         }
-        std::fflush(stdout);
     }
 
     void end_detour() {
         detour_.active = 0;
         goal_.publish(route_.goal());
-        std::printf("planner: back on the route\n");
-        std::fflush(stdout);
+        ihrs::core::log::info("back on the route");
     }
 
     // A detour's sender sends it at each update; one not heard of in this long has stopped.

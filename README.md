@@ -241,7 +241,7 @@ they are `/rocks_true` minus those in the bin. From the sensors, the rover has t
 - `elevation_mapper` leaves out points within 1 m of the lidar: rocks carried in the gripper or
   the bin would otherwise leave marks along the track.
 
-Each rock found is printed (`rock_detector: rock 3 at (7.08, 3.51), 0.06 m`), and each forgotten.
+Each rock found is printed (`[rock_detector] 04:12:03.452 info  rock 3 at (7.08, 3.51), 0.06 m`), and each forgotten.
 
 ### Collecting rocks
 
@@ -302,6 +302,8 @@ it starts, stops or restarts one:
 ```console
 $ ihrs launch launch/rover3d.launch map=truth auto=--auto   # what MAP=truth AUTO=1 ./run3d.sh runs
 launch: sim3d started (pid 4100)
+[mux] 05:16:56.018 info  following the controller
+[planner] 05:16:59.858 info  next: waypoint 1, laps done: 0
 ...
 launch: terrain_map stalled: /terrain silent for 3.1s
 launch: terrain_map killed by signal 9
@@ -309,6 +311,11 @@ launch: terrain_map restarting in 0.5s
 ```
 
 `tests/launch.sh` checks it: it kills the controller and freezes the mapper, and both come back.
+
+What the programs report (`mux` switching source, the planner's waypoints and detours, rocks
+found, the simulator's speed, a rover tilting) goes through the InHouseROS log, with a time and
+a level. `IHRS_LOG=debug ./run.sh` shows more, and `IHRS_LOG=warn` only warnings and errors.
+The arbiter's decision panel and `teleop`'s status line are not log lines and always show.
 
 `./watch.sh` does the same inside tmux, with the arbiter's decisions in their own pane, the
 latest values of every topic, and a `teleop` pane at the bottom.

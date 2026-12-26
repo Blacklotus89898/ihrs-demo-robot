@@ -3,6 +3,7 @@
 // rock as soon as it is collected). Publishes /rocks, and prints each rock it finds and each it
 // forgets.
 // Usage: rock_detector --source truth|sensors
+#include <ihrs/core/log.hpp>
 #include "link.hpp"
 #include "rock_detection.hpp"
 
@@ -21,16 +22,15 @@ public:
             const RockInfo& rock = r.rock[k];
             now.insert(rock.id);
             if (known_.count(rock.id) == 0) {
-                std::printf("rock_detector: rock %d at (%.2f, %.2f), %.2f m\n", rock.id, rock.x,
-                            rock.y, rock.size);
+                ihrs::core::log::info("rock %d at (%.2f, %.2f), %.2f m", rock.id, rock.x, rock.y,
+                                      rock.size);
             }
         }
         for (const int id : known_) {
             if (now.count(id) == 0) {
-                std::printf("rock_detector: rock %d gone\n", id);
+                ihrs::core::log::info("rock %d gone", id);
             }
         }
-        std::fflush(stdout);
         known_ = std::move(now);
     }
 
@@ -72,8 +72,7 @@ public:
                   }),
           collector_(node, "/collector", [this](const CollectorState& c) {
               if (const auto id = watch_.update(c)) {
-                  std::printf("rock_detector: forgetting rock %d: collected\n", *id);
-                  std::fflush(stdout);
+                  ihrs::core::log::info("forgetting rock %d: collected", *id);
                   tracker_.forget(*id);
                   pending_ = true; // publish without it at once
               }

@@ -1,6 +1,7 @@
 // Draws the map, the lidar's latest hits, the robot, its trail, the goals it was sent to,
 // every planner's path (the chosen one bold) and, on the right, why it was chosen.
 // Usage: viewer [picture.bmp]   saves the last frame when it ends
+#include <ihrs/core/log.hpp>
 #include "font.hpp"
 #include "link.hpp"
 #include "messages.hpp"
@@ -303,14 +304,14 @@ int main(int argc, char** argv) {
     constexpr int kWidth = Viewer::kView + Viewer::kPanel;
     constexpr int kHeight = Viewer::kView;
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        std::cerr << "SDL: " << SDL_GetError() << "\n";
+        ihrs::core::log::error("SDL: %s", SDL_GetError());
         return 1;
     }
     SDL_Window* window = SDL_CreateWindow("ihrs demo robot", SDL_WINDOWPOS_CENTERED,
                                           SDL_WINDOWPOS_CENTERED, kWidth, kHeight, 0);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, 0) : nullptr;
     if (renderer == nullptr) {
-        std::cerr << "SDL: " << SDL_GetError() << "\n";
+        ihrs::core::log::error("SDL: %s", SDL_GetError());
         return 1;
     }
     {
