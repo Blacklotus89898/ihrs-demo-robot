@@ -7,6 +7,7 @@
 //
 // Usage: sim3d [--view [picture.bmp]]   --view opens a 3D window that follows the rover, and
 //                                        saves its last frame to the picture when it ends
+#include <ihrs/core/log.hpp>
 #include "lidar3d.hpp"
 #include "link.hpp"
 #include "world3d.hpp"
@@ -108,9 +109,8 @@ private:
     void set_speed(double speed) {
         speed = std::clamp(speed, 0.0, kMaxSpeed); // NaN is not a speed: keep the old one
         if (speed == speed && speed != speed_) {
-            speed == 0 ? std::printf("sim3d: paused\n")
-                       : std::printf("sim3d: speed x%g\n", speed);
-            std::fflush(stdout);
+            speed == 0 ? ihrs::core::log::info("paused")
+                       : ihrs::core::log::info("speed x%g", speed);
             speed_ = speed;
             target_ = time(); // no catching up after a pause
         }
@@ -225,7 +225,7 @@ int main(int argc, char** argv) {
 #ifdef SIM3D_VIEW
             sim.open_view();
 #else
-            std::fprintf(stderr, "sim3d: built without SDL2, so without --view\n");
+            ihrs::core::log::error("built without SDL2, so without --view");
             return 2;
 #endif
         }
@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
         }
 #endif
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "sim3d: %s\n", e.what());
+        ihrs::core::log::error("%s", e.what());
         return 1;
     }
 }

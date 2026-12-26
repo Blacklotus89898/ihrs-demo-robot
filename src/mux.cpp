@@ -2,6 +2,7 @@
 // programs otherwise, 50 times per second; silence is measured in simulated time. Two such
 // switches: speeds (/teleop or /cmd_vel_auto to /cmd_vel) and the arm (/arm_teleop or
 // /arm_auto to /arm_cmd).
+#include <ihrs/core/log.hpp>
 #include "link.hpp"
 #include "robot.hpp"
 
@@ -22,8 +23,7 @@ public:
         const Source source = pick_source(age(auto_last_), age(teleop_last_));
         if (source != source_) {
             static constexpr const char* kNames[] = {"nobody", "the controller", "the keyboard"};
-            std::printf("mux: %s %s\n", what_.c_str(), kNames[static_cast<int>(source)]);
-            std::fflush(stdout);
+            ihrs::core::log::info("%s %s", what_.c_str(), kNames[static_cast<int>(source)]);
             source_ = source;
         }
         if (source == Source::Teleop) {

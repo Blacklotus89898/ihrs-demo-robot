@@ -7,6 +7,7 @@
 // Usage: viewer3d [--map truth|sensors] [picture.bmp]
 //   --map: the terrain the planners use, marked above its pane (default sensors)
 //   picture.bmp: saves the last frame when it ends
+#include <ihrs/core/log.hpp>
 #include "collector.hpp"
 #include "font.hpp"
 #include "link.hpp"
@@ -444,7 +445,7 @@ int main(int argc, char** argv) {
         }
     }
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        std::cerr << "SDL: " << SDL_GetError() << "\n";
+        ihrs::core::log::error("SDL: %s", SDL_GetError());
         return 1;
     }
     SDL_Window* window =
@@ -452,7 +453,7 @@ int main(int argc, char** argv) {
                          Viewer3d::kWidth, Viewer3d::kHeight, 0);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, 0) : nullptr;
     if (renderer == nullptr) {
-        std::cerr << "SDL: " << SDL_GetError() << "\n";
+        ihrs::core::log::error("SDL: %s", SDL_GetError());
         return 1;
     }
     {

@@ -3,6 +3,7 @@
 // at the goal. With --3d (the rover on the hills) it waits for a path instead, looks further
 // ahead, slows down on slopes and stops at 30 degrees of tilt, before it can tip over.
 // Usage: controller [--3d]
+#include <ihrs/core/log.hpp>
 #include "link.hpp"
 #include "planning.hpp"
 
@@ -34,19 +35,19 @@ public:
         const Twist cmd = autopilot(fresh ? &*path_ : nullptr, *target_, *where_,
                                     hills_ ? &*pose_ : nullptr);
         if (hills_) {
-            say(!fresh, waiting_, "controller: no path yet, waiting\n");
-            say(slow_down(pose_->roll, pose_->pitch) == 0, tipping_,
-                "controller: tilted 30 degrees or more, stopped\n");
+            say(!fresh, waiting_, ihrs::core::log::Level::info, "no path yet, waiting");
+            say(slow_down(pose_->roll, pose_->pitch) == 0, tipping_, ihrs::core::log::Level::warn,
+                "tilted 30 degrees or more, stopped");
         }
         cmd_.publish(cmd);
     }
 
 private:
-    /// Prints the line once each time the condition becomes true.
-    static void say(bool now, bool& before, const char* line) {
+    /// Logs the line once each time the condition becomes true.
+    static void say(bool now, bool& before, ihrs::core::log::Level level, const char* line) {
         if (now && !before) {
-            std::fputs(line, stdout);
-            std::fflush(stdout);
+            level == ihrs::core::log::Level::warn ? ihrs::core::log::warn("%s", line)
+                                                  : ihrs::core::log::info("%s", line);
         }
         before = now;
     }

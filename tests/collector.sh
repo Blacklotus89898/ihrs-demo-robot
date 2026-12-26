@@ -48,7 +48,7 @@ echo "collector: state $state target $target"
 "$ihrs" topic pub "$(seg /collect)" 7 --as f64 --count 1 >/dev/null
 sleep 0.5
 grep -q "busy with rock 0" "$logs/collector.log" || { echo "/collect while busy not refused"; exit 1; }
-grep -q "planner: detour to" "$logs/planner.log" || { echo "planner said nothing"; exit 1; }
+grep -q "detour to" "$logs/planner.log" || { echo "planner said nothing"; exit 1; }
 
 # The collector stops mid-pickup: the planner drops its detour and goes back to the route.
 kill -INT "$collector_pid"

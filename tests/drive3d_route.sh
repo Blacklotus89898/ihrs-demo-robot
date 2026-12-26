@@ -57,9 +57,15 @@ if [ "$reached" != 1 ]; then
 fi
 awk -v y="$max_y" 'BEGIN { exit !(y > 2.5) }' || { echo "did not go around the ridge"; exit 1; }
 
-list="$("$ihrs" topic list)"
+# A busy program can miss a beat (rock_detector's lidar pass takes over a second under the
+# sanitizers at x1) and show as stalled for a moment: a topic must be alive within 5 s.
 for topic in /terrain /path /decision /goal /rocks; do
-  alive_in "$list" "$topic" || { echo "missing: $topic"; exit 1; }
+  for _ in $(seq 50); do
+    list="$("$ihrs" topic list)"
+    alive_in "$list" "$topic" && break
+    sleep 0.1
+  done
+  alive_in "$list" "$topic" || { echo "missing: $topic"; grep "^$topic " <<<"$list"; exit 1; }
 done
 # Rocks: time, count, then 16 rocks of 6 4-byte fields and 4 bytes of padding.
 read -r _ rocks _ <<<"$("$ihrs" topic echo "$(seg /rocks)" --as f64,i32,i32x97 --count 1 | tail -1)"

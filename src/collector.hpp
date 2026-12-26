@@ -201,7 +201,7 @@ public:
 
 private:
     void say(const std::string& line) {
-        out_.say += (out_.say.empty() ? "" : "\n") + std::string("collector: ") + line;
+        out_.say += (out_.say.empty() ? "" : "\n") + line;
     }
 
     /// The nearest rock within kAutoReach of the leg from the rover to the route's goal, not
