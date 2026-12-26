@@ -302,14 +302,18 @@ program the stack needs gave up). The row has the time, the distance driven, the
 climbed, the largest roll and pitch, the decisions each planner won, how often the winner
 changed, and the restarts. Each run has its own topics, so runs do not meet.
 
-A first sweep, seeds 1 to 8 on `sensors` at x4 (2 at a time, 2 minutes):
+Seeds 1 to 50 on `sensors` at x4, 4 at a time (5 minutes on 8 cores):
 
 ```
-reached 6 of 8 (75%), median time 50.65 s
+reached 50 of 50 (100%), median time 49.3 s
 ```
 
-Seeds 3 and 8 time out: on 8 the rover stops after 11 m. Finding out why, one seed at a time
-(`SEED=8 VIEW=1 ./run3d.sh`), is what the sweep is for. See
+The first sweep (seeds 1 to 8) reached the end on only 6, and the misses were two problems
+worth fixing. On seeds 3 and 8 a route corner lay inside a rock's margin, where the planners
+never let the rover stand: the rover waited for a path until the time ran out. The planners now
+aim at the nearest spot it can stand on, and drawn worlds keep rocks 0.8 m off the corners. On
+seed 14 `sim3d` refused a sound world because a rock sat where it checks the ground. Open: seed
+2 tipped over once in three runs, with 4 runs at once; alone it reaches the end. See
 [docs/design/scenarios.md](docs/design/scenarios.md).
 
 ## Run it
