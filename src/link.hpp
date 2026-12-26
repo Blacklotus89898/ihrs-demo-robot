@@ -8,14 +8,24 @@
 #include "messages.hpp"
 
 #include <csignal>
+#include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <utility>
 
-/// The shared-memory segment of a topic: "/odom" -> "/robot_odom".
-inline std::string segment_of(const std::string& topic) { return "/robot_" + topic.substr(1); }
+/// The shared-memory segment of a topic: "/odom" -> "/robot_odom". With ROBOT_NS=t1 in the
+/// environment it is "/robot_t1_odom", so that robots started by tests running in parallel
+/// do not share topics.
+inline std::string segment_of(const std::string& topic) {
+    static const std::string prefix = [] {
+        const char* ns = std::getenv("ROBOT_NS");
+        return ns != nullptr && *ns != '\0' ? "/robot_" + std::string(ns) + "_"
+                                            : std::string("/robot_");
+    }();
+    return prefix + topic.substr(1);
+}
 
 /// Publishes a topic to the other programs.
 template <typename T>

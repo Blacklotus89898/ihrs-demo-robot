@@ -133,7 +133,7 @@ private:
             break;
         case 'p': set_sim_speed(paused_ ? resume_speed_ : 0.0); break;
         case '+':
-        case '=': set_sim_speed(std::min(4.0, (paused_ ? resume_speed_ : speed_) * 2)); break;
+        case '=': set_sim_speed(std::min(16.0, (paused_ ? resume_speed_ : speed_) * 2)); break;
         case '-': set_sim_speed(std::max(0.25, (paused_ ? resume_speed_ : speed_) / 2)); break;
         case 'q': exec_.stop(); break;
         default: break;

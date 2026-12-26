@@ -14,6 +14,7 @@ set -euo pipefail
 bin="$1"
 rocks="$2"
 ihrs="${IHRS:-$(dirname "$0")/../.deps/install/bin/ihrs}"
+source "$(dirname "$0")/ns.sh"
 logs="${LOGS:-$(mktemp -d)}"
 mkdir -p "$logs"
 trap 'kill $(jobs -p) 2>/dev/null || true; [ -n "${LOGS:-}" ] || rm -rf "$logs"' EXIT
@@ -23,7 +24,7 @@ start() { "$bin/$1" "${@:2}" >"$logs/$1${2:+_$2}.log" 2>&1 & pids+=($!); }
 start sim3d
 sleep 0.5
 speed="${SPEED:-4}"
-"$ihrs" topic pub /sim_speed "$speed" --as f64 --segment /robot_sim_speed --count 1 >/dev/null
+"$ihrs" topic pub "$(seg /sim_speed)" "$speed" --as f64 --count 1 >/dev/null
 [ "$rocks" == sensors ] && start elevation_mapper
 start terrain_map --source "$rocks"
 start rock_detector --source "$rocks"
@@ -35,10 +36,10 @@ start planner --3d
 "$bin/collector" --auto >"$logs/collector_auto.log" 2>&1 &
 collector=$!
 
-pose() { "$ihrs" topic echo /pose3d --as f64x7 --count 1 | tail -1; } # t x y z roll pitch yaw
+pose() { "$ihrs" topic echo "$(seg /pose3d)" --as f64x7 --count 1 | tail -1; } # t x y z roll pitch yaw
 # The ids of the rocks in the bin: time, count, then per rock id, in_bin and 4 floats.
 in_bin() {
-    "$ihrs" topic echo /rocks_true --as f64,i32,i32x97 --count 1 | tail -1 |
+    "$ihrs" topic echo "$(seg /rocks_true)" --as f64,i32,i32x97 --count 1 | tail -1 |
         awk '{ for (k = 0; k < $2; ++k) if ($(4 + 6 * k) == 1) printf "%d ", $(3 + 6 * k) }'
 }
 fail() {
@@ -73,7 +74,7 @@ if [ "$rocks" == truth ] || [ -n "${BOTH:-}" ]; then # BOTH=1: the second in sen
     # Let it count the rock (rock_detector forgets it then), and stop it before the next pickup
     # gets far: --auto goes on at once, so it is hardly ever seen idle.
     for _ in $(seq 1 100); do
-        read -r _ _ _ _ count _ <<<"$("$ihrs" topic echo /collector --as f64,i32x6 --count 1 |
+        read -r _ _ _ _ count _ <<<"$("$ihrs" topic echo "$(seg /collector)" --as f64,i32x6 --count 1 |
             tail -1)"
         [ "$count" -ge 1 ] && break
         sleep 0.1
@@ -86,7 +87,7 @@ if [ "$rocks" == truth ] || [ -n "${BOTH:-}" ]; then # BOTH=1: the second in sen
         for _ in $(seq 1 50); do
             taken="$(grep -o "forgetting rock [0-9]*" "$logs/rock_detector_--source.log" |
                 head -1 | cut -d' ' -f3 || true)" # none yet: grep fails
-            [ -n "$taken" ] && ! "$ihrs" topic echo /rocks --as f64,i32,i32x97 --count 1 |
+            [ -n "$taken" ] && ! "$ihrs" topic echo "$(seg /rocks)" --as f64,i32,i32x97 --count 1 |
                 tail -1 | awk -v id="$taken" '{ for (k = 0; k < $2; ++k)
                     if ($(3 + 6 * k) == id) exit 0; exit 1 }' && break
             sleep 0.1
@@ -94,12 +95,12 @@ if [ "$rocks" == truth ] || [ -n "${BOTH:-}" ]; then # BOTH=1: the second in sen
     fi
     "$bin/collector" >"$logs/collector.log" 2>&1 &
     collector=$!
-    "$ihrs" topic pub /collect -1 --as f64 --segment /robot_collect --count 1 >/dev/null
+    "$ihrs" topic pub "$(seg /collect)" -1 --as f64 --count 1 >/dev/null
     wait_for_bin 2 "" collector
 fi
 
 kill -INT "${pids[@]}" "$collector"
 for p in "${pids[@]}" "$collector"; do wait "$p" || { echo "exit $? from pid $p"; exit 1; }; done
-left="$(ls /dev/shm | grep -c '^robot_' || true)"
-[ "$left" == 0 ] || { echo "segments left behind: $(ls /dev/shm | grep '^robot_')"; exit 1; }
+left="$(mine | grep -c . || true)"
+[ "$left" == 0 ] || { echo "segments left behind: $(mine)"; exit 1; }
 echo "ok ($rocks)"
