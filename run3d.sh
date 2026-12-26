@@ -8,6 +8,7 @@
 # AUTO=1 ./run3d.sh        collects the rocks near the route by itself (else on /collect)
 # ROCKS=truth ./run3d.sh   knows the rocks from the simulator, not its lidar (default: as MAP)
 # SEED=7 ./run3d.sh        drives on the world drawn from seed 7 (default 0, the demo's)
+# MISSION=missions/tour.mission ./run3d.sh   works through a mission instead of the route
 cd "$(dirname "$0")" || exit 1
 values=()
 for name in MAP ROCKS; do
@@ -22,6 +23,12 @@ if [ -n "${SEED:-}" ]; then
 fi
 [ -n "${VIEW:-}" ] && values+=(view=--view)
 [ -n "${AUTO:-}" ] && values+=(auto=--auto)
+if [ -n "${MISSION:-}" ]; then
+  # relative to where run3d.sh was run from
+  mission="$(cd "$OLDPWD" && realpath -e "$MISSION" 2>/dev/null)" ||
+    { echo "MISSION: no file $MISSION"; exit 2; }
+  values+=("goals=mission $mission")
+fi
 [ -x build/sim3d ] || { echo "sim3d was not built (MuJoCo missing: scripts/get_mujoco.sh)"; exit 1; }
 ihrs="${IHRS:-.deps/install/bin/ihrs}"
 command -v "$ihrs" >/dev/null || ihrs=ihrs

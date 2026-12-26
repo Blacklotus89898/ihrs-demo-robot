@@ -22,6 +22,8 @@ foreach(program mapper path_planner arbiter controller elevation_mapper terrain_
   target_link_libraries(${program} PRIVATE ihrs::algo)
 endforeach()
 
+add_executable(mission src/mission.cpp) # works through a mission file
+target_link_libraries(mission PRIVATE ihrs::bridge ihrs::algo)
 add_executable(rl_driver src/rl_driver.cpp) # the learned driver
 target_link_libraries(rl_driver PRIVATE ihrs::bridge ihrs::algo)
 target_compile_definitions(rl_driver PRIVATE DEMO_DIR="${PROJECT_SOURCE_DIR}")
@@ -103,6 +105,7 @@ if(TARGET sim3d)
   add_test(NAME arm_teleop
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)
+  add_test(NAME mission COMMAND ${PROJECT_SOURCE_DIR}/tests/mission.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME scenario COMMAND ${PROJECT_SOURCE_DIR}/tests/scenario.sh $<TARGET_FILE_DIR:sim3d>)
   set_tests_properties(scenario PROPERTIES RUN_SERIAL TRUE) # a whole stack, twice
   # It checks rates per real second, which other tests running alongside would lower.

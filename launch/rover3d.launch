@@ -10,6 +10,7 @@ rocks = ${map}            # truth: knows the rocks from the simulator, not its l
 view =                    # --view: opens sim3d's 3D window
 auto =                    # --auto: collects the rocks near the route by itself
 driver = controller --3d  # rl_driver: the learned driver (policies/rough_ground.txt) instead
+goals = planner --3d      # mission <file>: works through a mission (missions/) instead
 
 [defaults]
 path = ${build}
@@ -42,7 +43,7 @@ run = ${driver}
 watch = /cmd_vel_auto 3s
 
 [planner]
-run = planner --3d
+run = ${goals}
 watch = /goal 3s
 
 [arbiter]
