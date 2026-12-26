@@ -3,3 +3,6 @@ build/
 runs/
 *.bag
 .superpowers/
+training/.venv/
+training/worlds/
+__pycache__/
