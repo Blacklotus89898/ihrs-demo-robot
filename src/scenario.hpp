@@ -33,7 +33,7 @@ inline std::string driver_program(const std::string& driver) {
 
 inline constexpr const char* kCsvHeader =
     "seed,map,result,time_s,distance_m,climbed_m,max_roll_deg,max_pitch_deg,wins_astar,wins_prm,"
-    "wins_rrt,wins_rrtstar,switches,restarts,driver,steps_done,steps_skipped";
+    "wins_rrt,wins_rrtstar,switches,restarts,driver,steps_done,steps_skipped,skipped_no_rock";
 
 namespace scenario_detail {
 
@@ -154,6 +154,7 @@ public:
         const auto state = static_cast<MissionState>(m.state);
         steps_done_ = state == MissionState::Done ? m.steps : std::max(0, m.step - 1);
         steps_skipped_ = m.skipped;
+        skipped_no_rock_ = m.no_rock;
         mission_state_ = state;
     }
 
@@ -193,11 +194,11 @@ public:
                                       double sim_time) const {
         char row[256];
         std::snprintf(row, sizeof row,
-                      "%u,%s,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%s,%d,%d", spec.seed,
+                      "%u,%s,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%s,%d,%d,%d", spec.seed,
                       spec.map.c_str(), result.c_str(), sim_time, distance_, climbed_,
                       max_roll_deg(), max_pitch_deg(), wins_[kAStar], wins_[kPrm], wins_[kRrt],
                       wins_[kRrtStar], switches_, restarts_, spec.driver.c_str(), steps_done_,
-                      steps_skipped_);
+                      steps_skipped_, skipped_no_rock_);
         return row;
     }
 
@@ -217,4 +218,5 @@ private:
     MissionState mission_state_ = MissionState::Running;
     int steps_done_ = 0;
     int steps_skipped_ = 0;
+    int skipped_no_rock_ = 0;
 };

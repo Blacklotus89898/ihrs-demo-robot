@@ -153,6 +153,7 @@ public:
     static constexpr double kPickLimit = 120;                    // s
     static constexpr double kNoRock = 5;  // s: the collector still idle, it found no rock
     static constexpr double kTipping = 5; // s tilted to a standstill: call for help
+    static constexpr double kNoCollector = 5; // s without /collector in a pick: it stopped
 
     explicit Mission(std::vector<MissionStep> steps) : steps_(std::move(steps)) {}
 
@@ -191,6 +192,7 @@ public:
         s.state = static_cast<int>(state_);
         s.reason = static_cast<int>(reason_);
         s.skipped = skipped_;
+        s.no_rock = no_rock_;
         return s;
     }
 
@@ -318,6 +320,7 @@ private:
     void skip(MissionReason why, const char* text) {
         reason_ = why;
         ++skipped_;
+        no_rock_ += why == MissionReason::NoRock ? 1 : 0;
         char line[96];
         std::snprintf(line, sizeof line, "step %d skipped: %s", index_ + 1, text);
         say(line);
@@ -356,6 +359,10 @@ private:
             return;
         }
         // pick
+        if (in_->collector && in_->time - in_->collector->time > kNoCollector) {
+            skip(MissionReason::NoCollector, "the collector stopped"); // its trip with it
+            return;
+        }
         const CollectorState c = in_->collector.value_or(CollectorState{});
         if (c.collected > collected_) {
             begin(index_ + 1);
@@ -387,6 +394,7 @@ private:
     double idle_for_ = 0; // running time the collector has been idle in a pick
     int collected_ = 0, failed_ = 0;
     int skipped_ = 0;
+    int no_rock_ = 0;
     std::optional<double> tilted_since_;
     std::optional<Goal> goal_;
     int next_waypoint_ = 0;

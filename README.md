@@ -311,9 +311,11 @@ ihrs topic pub /mission_cmd 1 --as f64 --segment /robot_mission_cmd --count 1
 Paused or aborted, the rover holds where it is; the keyboard can still take over through the
 mux. When something goes wrong:
 
-- a pickup the collector gives up on, or no rock known (the collector still idle after 5 s):
-  the step is skipped, and the mission goes on;
+- a pickup the collector gives up on, no rock known (the collector still idle after 5 s), or a
+  collector that stopped sending for 5 s: the step is skipped, and the mission goes on;
 - tilted 30 degrees or more for 5 s: the mission fails, "tipping, needs help";
+- a target inside a rock's margin: done beside the rock, where the planners aim, as on the
+  route;
 - a drive not done in 30 s plus 10 s per metre, or a pickup in 120 s: the mission fails.
 
 Waits and time limits count only running time, not paused. When the mission ends `mission`
@@ -351,7 +353,8 @@ ends as `reached` (one lap done), with a mission `done` or `mission_failed` (it 
 limit, or tipping), `tipped` (30 degrees of roll or pitch), `timeout`, or `failed` (a program
 the stack needs gave up). The row has the time, the distance driven, the metres climbed, the
 largest roll and pitch, the decisions each planner won, how often the winner changed, the
-restarts, the driver, and for a mission the steps done and skipped. `sweep.sh` counts `done`
+restarts, the driver, and for a mission the steps done and skipped, and how many of those for
+want of a rock. `sweep.sh` counts `done`
 as reaching the end. Each run has its own topics, so runs do not meet.
 
 A nightly CI job (`.github/workflows/nightly.yml`) sweeps seeds 1 to 20 and fails when fewer
