@@ -74,6 +74,8 @@ case "$step" in
     echo "container $id is up"
     ;;
   setup)
+    compgen -G "$root/training/worlds/*.mjb" > /dev/null ||
+      { echo "no worlds in training/worlds/: run a short train.py here first"; exit 1; }
     in_ct bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq &&
                    apt-get install -y -qq python3-venv ca-certificates >/dev/null'
     in_ct mkdir -p /root/demo

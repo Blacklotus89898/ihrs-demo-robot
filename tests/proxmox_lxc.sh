@@ -3,11 +3,15 @@
 # the container) exactly as written. ssh re-parses its arguments on the host, so an unquoted
 # `bash -c 'a && b'` would run b on the Proxmox host itself.
 set -euo pipefail
-script="$(cd "$(dirname "$0")/.." && pwd)/training/remote/proxmox-lxc.sh"
+real="$(cd "$(dirname "$0")/.." && pwd)/training/remote/proxmox-lxc.sh"
 dir="$(mktemp -d)"
-trap 'rm -rf "$dir"; rm -f "$(dirname "$script")/.ct"' EXIT
-[ ! -f "$(dirname "$script")/.ct" ] ||
-  { echo "a real container is recorded in .ct: not testing"; exit 1; }
+trap 'rm -rf "$dir"' EXIT
+# A copy of the script in a tree of its own: stand-in training files, and its own .ct.
+tree="$dir/repo"
+mkdir -p "$tree/training/remote" "$tree/training/tests" "$tree/training/worlds"
+cp "$real" "$tree/training/remote/"
+touch "$tree/training/train.py" "$tree/training/requirements.txt" "$tree/training/worlds/1.mjb"
+script="$tree/training/remote/proxmox-lxc.sh"
 
 mkdir "$dir/bin"
 # ssh: drops its options and the host, then runs the command as a remote shell would.
@@ -30,7 +34,16 @@ for leak in python3 apt-get; do
     > "$dir/bin/$leak"
 done
 chmod +x "$dir"/bin/*
-echo 115 > "$(dirname "$script")/.ct"
+
+# Without worlds, setup stops before touching the container.
+mv "$tree/training/worlds" "$tree/training/worlds.away"
+echo 115 > "$tree/training/remote/.ct"
+if PATH="$dir/bin:$PATH" PVE_HOST=test "$script" setup > "$dir/out" 2>&1; then
+  echo "setup went on without worlds"; exit 1
+fi
+grep -q "no worlds" "$dir/out" || { echo "unclear error:"; cat "$dir/out"; exit 1; }
+[ ! -s "$dir/pct.log" ] || { echo "setup touched the container before checking"; exit 1; }
+mv "$tree/training/worlds.away" "$tree/training/worlds"
 
 PATH="$dir/bin:$PATH" PVE_HOST=test "$script" setup >/dev/null
 [ ! -f "$dir/leaks" ] || { cat "$dir/leaks"; exit 1; }
