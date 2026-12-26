@@ -4,6 +4,10 @@
 // file and the steps are plain C++ so tests can check them without the programs; mission.cpp
 // runs them in the stack.
 
+#include "collector.hpp"
+#include "messages.hpp"
+#include "planning.hpp"
+
 #include <cmath>
 #include <cstdlib>
 #include <optional>
@@ -119,3 +123,264 @@ parse_mission(const std::string& text, const std::string& name, std::string& err
     }
     return steps;
 }
+
+/// What the mission hears, at each update.
+struct MissionInput {
+    double time = 0; // simulated s
+    Odom odom;
+    Pose3d pose;
+    std::optional<CollectorState> collector;
+    std::optional<Detour> detour;   // the collector's trip to a rock
+    std::optional<double> command;  // a /mission_cmd that came in
+};
+
+struct MissionOutput {
+    std::optional<Goal> goal;      // when it changes
+    std::optional<double> collect; // ask the collector: -1 the nearest rock, else its id
+    std::string say;               // a line to print, empty if nothing happened
+};
+
+/// Works through the steps in order (docs/design/missions.md). Time limits and waits count
+/// only time spent running, not paused.
+class Mission {
+public:
+    static constexpr double kReached = kHoldDistance + 0.1; // m: a drive_to is done
+    static constexpr double kDriveBase = 30, kDrivePerMetre = 10; // s: a drive_to's limit
+    static constexpr double kPickLimit = 120;                    // s
+    static constexpr double kNoRock = 5;  // s: the collector still idle, it found no rock
+    static constexpr double kTipping = 5; // s tilted to a standstill: call for help
+
+    explicit Mission(std::vector<MissionStep> steps) : steps_(std::move(steps)) {}
+
+    MissionOutput step(const MissionInput& in) {
+        MissionOutput out;
+        in_ = &in;
+        out_ = &out;
+        dt_ = last_time_ ? in.time - *last_time_ : 0;
+        last_time_ = in.time;
+        if (!start_) {
+            start_ = in.odom;
+        }
+        if (state_ == MissionState::Running && index_ >= 0) {
+            elapsed_ += dt_;
+        }
+        if (index_ < 0) {
+            begin(0);
+        }
+        if (in.command) {
+            command(*in.command);
+        }
+        if (state_ == MissionState::Running) {
+            check_tipping();
+        }
+        if (state_ == MissionState::Running) {
+            progress();
+        }
+        return out;
+    }
+
+    [[nodiscard]] MissionStatus status(double time) const {
+        MissionStatus s;
+        s.time = time;
+        s.step = state_ == MissionState::Done ? static_cast<int>(steps_.size()) : index_ + 1;
+        s.steps = static_cast<int>(steps_.size());
+        s.state = static_cast<int>(state_);
+        s.reason = static_cast<int>(reason_);
+        return s;
+    }
+
+private:
+    [[nodiscard]] const MissionStep& current() const { return steps_[index_]; }
+
+    void say(const std::string& line) {
+        out_->say += out_->say.empty() ? line : "\n" + line;
+    }
+
+    [[nodiscard]] std::string step_label() const {
+        char text[96];
+        const MissionStep& s = current();
+        const int n = index_ + 1, all = static_cast<int>(steps_.size());
+        switch (s.kind) {
+        case StepKind::DriveTo:
+            std::snprintf(text, sizeof text, "step %d/%d: drive_to %.2f %.2f", n, all, s.x, s.y);
+            break;
+        case StepKind::Pick:
+            if (s.rock < 0) {
+                std::snprintf(text, sizeof text, "step %d/%d: pick nearest", n, all);
+            } else {
+                std::snprintf(text, sizeof text, "step %d/%d: pick %d", n, all, s.rock);
+            }
+            break;
+        case StepKind::Wait:
+            std::snprintf(text, sizeof text, "step %d/%d: wait %.1f s", n, all, s.seconds);
+            break;
+        case StepKind::Return:
+            std::snprintf(text, sizeof text, "step %d/%d: return", n, all);
+            break;
+        }
+        return text;
+    }
+
+    /// A new goal, with a waypoint of its own: a path to the old one is not fresh for it.
+    void send(double x, double y, int lap = 0) {
+        if (goal_ && goal_->x == x && goal_->y == y && goal_->lap == lap) {
+            return;
+        }
+        goal_ = Goal{x, y, next_waypoint_, lap};
+        next_waypoint_ = (next_waypoint_ + 1) % kDetourWaypoint;
+        out_->goal = goal_;
+    }
+
+    void hold() { send(in_->odom.x, in_->odom.y, state_ == MissionState::Done ? 1 : 0); }
+
+    /// Where the current step drives to, if it drives.
+    [[nodiscard]] std::optional<std::pair<double, double>> target() const {
+        const MissionStep& s = current();
+        if (s.kind == StepKind::DriveTo) {
+            return std::pair{s.x, s.y};
+        }
+        if (s.kind == StepKind::Return) {
+            return std::pair{start_->x, start_->y};
+        }
+        return std::nullopt;
+    }
+
+    void begin(int index) {
+        index_ = index;
+        elapsed_ = 0;
+        idle_for_ = 0;
+        if (index_ >= static_cast<int>(steps_.size())) {
+            state_ = MissionState::Done;
+            index_ = static_cast<int>(steps_.size()) - 1;
+            say("mission done");
+            hold();
+            return;
+        }
+        from_ = {in_->odom.x, in_->odom.y};
+        goal_.reset(); // each step aims anew: a pick or wait holds here, not at the last target
+        say(step_label());
+        if (current().kind == StepKind::Pick) {
+            const CollectorState c = in_->collector.value_or(CollectorState{});
+            collected_ = c.collected;
+            failed_ = c.failed;
+            out_->collect = current().rock;
+        }
+        aim();
+    }
+
+    /// The current step's goal: its target, the collector's trip, or here.
+    void aim() {
+        if (const auto t = target()) {
+            send(t->first, t->second);
+        } else if (current().kind == StepKind::Pick && in_->detour && in_->detour->active != 0) {
+            const Goal g = detour_goal(*in_->detour, 0);
+            if (!goal_ || goal_->waypoint != g.waypoint || goal_->x != g.x || goal_->y != g.y) {
+                goal_ = g;
+                out_->goal = g;
+            }
+        } else if (!goal_ || goal_->waypoint >= kDetourWaypoint) {
+            hold(); // no trip (yet, or any more): wait here
+        }
+    }
+
+    void command(double c) {
+        if (c == kMissionCmdPause && state_ == MissionState::Running) {
+            state_ = MissionState::Paused;
+            say("paused");
+            hold();
+        } else if (c == kMissionCmdResume && state_ == MissionState::Paused) {
+            state_ = MissionState::Running;
+            say("resumed");
+            goal_.reset(); // aim again, even at the same place
+            aim();
+        } else if (c == kMissionCmdAbort &&
+                   (state_ == MissionState::Running || state_ == MissionState::Paused)) {
+            state_ = MissionState::Aborted;
+            say("mission aborted");
+            hold();
+        }
+    }
+
+    void fail(MissionReason why, const char* text) {
+        state_ = MissionState::Failed;
+        reason_ = why;
+        char line[96];
+        std::snprintf(line, sizeof line, "mission failed at step %d: %s", index_ + 1, text);
+        say(line);
+        hold();
+    }
+
+    void skip(MissionReason why, const char* text) {
+        reason_ = why;
+        char line[96];
+        std::snprintf(line, sizeof line, "step %d skipped: %s", index_ + 1, text);
+        say(line);
+        begin(index_ + 1);
+    }
+
+    void check_tipping() {
+        if (slow_down(in_->pose.roll, in_->pose.pitch) != 0) {
+            tilted_since_.reset();
+        } else if (!tilted_since_) {
+            tilted_since_ = in_->time;
+        } else if (in_->time - *tilted_since_ >= kTipping) {
+            fail(MissionReason::Tipping, "tipping, needs help");
+        }
+    }
+
+    void progress() {
+        const MissionStep& s = current();
+        if (const auto t = target()) {
+            const double d = std::hypot(t->first - in_->odom.x, t->second - in_->odom.y);
+            const double limit = kDriveBase + kDrivePerMetre * std::hypot(t->first - from_.first,
+                                                                          t->second - from_.second);
+            if (d < kReached) {
+                begin(index_ + 1);
+            } else if (elapsed_ > limit) {
+                fail(MissionReason::TimeLimit, "time limit");
+            }
+            return;
+        }
+        if (s.kind == StepKind::Wait) {
+            if (elapsed_ >= s.seconds - 1e-9) {
+                begin(index_ + 1);
+            }
+            return;
+        }
+        // pick
+        const CollectorState c = in_->collector.value_or(CollectorState{});
+        if (c.collected > collected_) {
+            begin(index_ + 1);
+            return;
+        }
+        if (c.failed > failed_) {
+            skip(MissionReason::PickFailed, "the collector gave up");
+            return;
+        }
+        idle_for_ = c.state == static_cast<int>(Step::Idle) ? idle_for_ + dt_ : 0;
+        if (idle_for_ >= kNoRock) {
+            skip(MissionReason::NoRock, "no rock");
+        } else if (elapsed_ > kPickLimit) {
+            fail(MissionReason::TimeLimit, "time limit");
+        } else {
+            aim();
+        }
+    }
+
+    std::vector<MissionStep> steps_;
+    int index_ = -1;
+    MissionState state_ = MissionState::Running;
+    MissionReason reason_ = MissionReason::None;
+    std::optional<Odom> start_;
+    std::pair<double, double> from_{0, 0};
+    std::optional<double> last_time_;
+    double dt_ = 0; // since the last update
+    double elapsed_ = 0;  // running time in this step
+    double idle_for_ = 0; // running time the collector has been idle in a pick
+    int collected_ = 0, failed_ = 0;
+    std::optional<double> tilted_since_;
+    std::optional<Goal> goal_;
+    int next_waypoint_ = 0;
+    const MissionInput* in_ = nullptr;
+    MissionOutput* out_ = nullptr;
+};

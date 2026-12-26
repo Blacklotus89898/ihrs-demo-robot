@@ -2,6 +2,8 @@
 #include "../src/mission.hpp"
 
 #include <cmath>
+#include <numbers>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -41,8 +43,186 @@ static void parse_fails(const std::string& text, const std::string& message) {
     }
 }
 
+/// A mission and a rover to feed it: each tick() moves time on by 0.05 s.
+struct Run {
+    explicit Run(const std::string& text) : mission(steps_of(text)) {}
+    static std::vector<MissionStep> steps_of(const std::string& text) {
+        std::string error;
+        return *parse_mission(text, "t", error);
+    }
+    MissionOutput tick() {
+        in.time += 0.05;
+        in.odom.time = in.time;
+        MissionOutput out = mission.step(in);
+        in.command.reset();
+        if (out.goal) {
+            goal = *out.goal;
+        }
+        if (out.collect) {
+            collects.push_back(*out.collect);
+        }
+        return out;
+    }
+    void for_seconds(double s) {
+        for (int i = 0; i < std::lround(s / 0.05); ++i) {
+            tick();
+        }
+    }
+    void at(double x, double y) {
+        in.odom.x = x;
+        in.odom.y = y;
+    }
+    [[nodiscard]] MissionState state() const {
+        return static_cast<MissionState>(mission.status(in.time).state);
+    }
+    [[nodiscard]] int step() const { return mission.status(in.time).step; }
+    [[nodiscard]] MissionReason reason() const {
+        return static_cast<MissionReason>(mission.status(in.time).reason);
+    }
+    Mission mission;
+    MissionInput in{};
+    Goal goal{};
+    std::vector<double> collects;
+};
+
+static CollectorState collector(Step step, int collected, int failed) {
+    CollectorState c;
+    c.state = static_cast<int>(step);
+    c.collected = collected;
+    c.failed = failed;
+    return c;
+}
+
+static void drive_and_return() {
+    Run r("drive_to 6 0\nreturn\n");
+    r.at(1, 1);
+    r.tick();
+    CHECK(r.goal.x == 6 && r.goal.y == 0 && r.goal.lap == 0 && r.goal.waypoint < 1000);
+    CHECK(r.step() == 1 && r.state() == MissionState::Running);
+    r.at(5.9, 0.1); // within 0.25 m: next step, back to the first place seen
+    r.tick();
+    CHECK(r.step() == 2 && r.goal.x == 1 && r.goal.y == 1);
+    r.at(1, 1.1);
+    r.tick();
+    CHECK(r.state() == MissionState::Done && r.goal.lap == 1);
+}
+
+static void drive_time_limit() {
+    Run r("drive_to 3 4\n"); // 5 m: 30 + 50 s
+    r.tick();
+    r.for_seconds(79);
+    CHECK(r.state() == MissionState::Running);
+    r.for_seconds(1.1);
+    CHECK(r.state() == MissionState::Failed && r.reason() == MissionReason::TimeLimit);
+}
+
+static void pick_done_and_skipped() {
+    Run r("pick nearest\npick 4\nwait 1\n");
+    r.in.collector = collector(Step::Approach, 3, 1); // busy already: counts from here
+    r.tick();
+    CHECK(r.collects.size() == 1 && r.collects[0] == -1);
+    r.in.detour = Detour{2, 3, 7, 1};
+    r.tick();
+    CHECK(r.goal.x == 2 && r.goal.y == 3 && r.goal.waypoint == kDetourWaypoint + 7);
+    r.in.collector = collector(Step::Stow, 4, 1); // one more in the bin
+    r.in.detour = Detour{2, 3, 7, 0};
+    r.tick();
+    CHECK(r.step() == 2 && r.collects.size() == 2 && r.collects[1] == 4);
+    r.tick();
+    r.in.collector = collector(Step::Idle, 4, 2); // gave up on rock 4: skip, go on
+    r.tick();
+    CHECK(r.step() == 3 && r.reason() == MissionReason::PickFailed);
+    CHECK(r.state() == MissionState::Running);
+}
+
+static void pick_no_rock() {
+    Run r("pick nearest\nwait 1\n");
+    r.in.collector = collector(Step::Idle, 0, 0);
+    r.tick();
+    r.for_seconds(4.9);
+    CHECK(r.step() == 1);
+    r.for_seconds(0.2);
+    CHECK(r.step() == 2 && r.reason() == MissionReason::NoRock);
+}
+
+static void wait_with_pause() {
+    Run r("wait 2\n");
+    r.at(1, 2);
+    r.tick();
+    CHECK(r.goal.x == 1 && r.goal.y == 2);
+    r.for_seconds(0.95); // 1 s waited
+    r.in.command = kMissionCmdPause;
+    r.tick();
+    CHECK(r.state() == MissionState::Paused);
+    r.for_seconds(5);
+    CHECK(r.state() == MissionState::Paused);
+    r.in.command = kMissionCmdResume;
+    r.tick();
+    r.for_seconds(0.8);
+    CHECK(r.state() == MissionState::Running);
+    r.for_seconds(0.3);
+    CHECK(r.state() == MissionState::Done);
+}
+
+static void pause_holds_then_resumes() {
+    Run r("drive_to 6 0\n");
+    r.tick();
+    const int first = r.goal.waypoint;
+    r.at(2, 0);
+    r.in.command = kMissionCmdPause;
+    r.tick();
+    CHECK(r.goal.x == 2 && r.goal.y == 0 && r.goal.waypoint != first); // holds where it is
+    r.in.command = kMissionCmdResume;
+    r.tick();
+    CHECK(r.goal.x == 6 && r.goal.y == 0);
+}
+
+static void tipping_fails() {
+    Run r("drive_to 6 0\n");
+    r.in.pose.roll = 31 * std::numbers::pi / 180;
+    r.tick();
+    r.for_seconds(4.9);
+    CHECK(r.state() == MissionState::Running);
+    r.for_seconds(0.2);
+    CHECK(r.state() == MissionState::Failed && r.reason() == MissionReason::Tipping);
+}
+
+static void abort_mid_pick() {
+    Run r("pick nearest\n");
+    r.at(1, 1);
+    r.in.collector = collector(Step::Approach, 0, 0);
+    r.in.detour = Detour{4, 4, 2, 1};
+    r.tick();
+    r.tick();
+    CHECK(r.goal.x == 4);
+    r.in.command = kMissionCmdAbort;
+    r.tick();
+    CHECK(r.state() == MissionState::Aborted && r.goal.x == 1 && r.goal.y == 1);
+    r.in.detour = Detour{5, 5, 3, 1}; // a new trip is not followed
+    r.tick();
+    CHECK(r.goal.x == 1 && r.state() == MissionState::Aborted);
+}
+
+static void pick_after_drive_holds() {
+    Run r("drive_to 2 0\npick nearest\n");
+    r.in.collector = collector(Step::Idle, 0, 0);
+    r.tick();
+    r.at(2, 0.05);
+    r.tick(); // at the corner: the pick waits here for the collector's trip
+    CHECK(r.step() == 2 && r.goal.x == 2 && r.goal.y == 0.05);
+}
+
 int main() {
     parse_ok();
+    pick_after_drive_holds();
+    drive_and_return();
+    drive_time_limit();
+    pick_done_and_skipped();
+    pick_no_rock();
+    wait_with_pause();
+    pause_holds_then_resumes();
+    tipping_fails();
+    abort_mid_pick();
     parse_fails("wait 1\nfly 2\n", "m:2: unknown step 'fly'");
     parse_fails("drive_to 6\n", "m:1: drive_to needs x y");
     parse_fails("drive_to 6 x\n", "m:1: drive_to needs x y");
@@ -53,5 +233,5 @@ int main() {
     parse_fails("return now\n", "m:1: too many words");
     parse_fails("drive_to 1 2 3\n", "m:1: too many words");
     parse_fails("# nothing\n\n", "m: no steps");
-    std::printf("mission parse ok\n");
+    std::printf("mission ok\n");
 }
