@@ -17,7 +17,7 @@ On Ubuntu 22.04 or later (other Linux: the same tools by their names there):
 ```bash
 sudo apt install build-essential cmake git curl libsdl2-dev tmux
 git clone https://github.com/Blacklotus89898/ihrs-demo-robot.git && cd ihrs-demo-robot
-scripts/get_inhouseros.sh   # builds InHouseROS v0.13.0 into .deps/ (a few minutes)
+scripts/get_inhouseros.sh   # builds InHouseROS v0.14.0 into .deps/ (a few minutes)
 scripts/get_mujoco.sh       # optional: MuJoCo 4.2.0 for the 3D rover
 cmake -B build && cmake --build build -j
 ctest --test-dir build      # optional: under 2 minutes
@@ -31,7 +31,9 @@ Then one of:
 MAP=truth AUTO=1 VIEW=1 ./run3d.sh     # the 3D rover: drives its route, collects the rocks
 ```
 
-Ctrl+C stops everything. [Run it](#run-it) has the details and the command-line tools.
+Ctrl+C stops everything. The scripts start the programs listed in `launch/` with
+`ihrs launch`, which restarts a program that crashes or hangs. [Run it](#run-it) has the
+details and the command-line tools.
 
 ![The viewer: the map, the lidar hits (red), the robot, its trail, every planner's path (the chosen one bold) and, on the right, the decision with each planner's score](docs/viewer.png)
 
@@ -122,7 +124,7 @@ scripts/get_mujoco.sh && cmake -B build && cmake --build build -j
 ./build/mux & ./build/teleop         # drive it from the terminal, as in 2D
 ```
 
-`./run3d.sh` starts all of the 3D programs:
+`./run3d.sh` starts all of the 3D programs, as `launch/rover3d.launch` lists them:
 
 | Program | Does |
 | :--- | :--- |
@@ -285,10 +287,27 @@ the decision:
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.
 
 ```bash
-scripts/get_inhouseros.sh       # builds InHouseROS v0.13.0 into .deps/
+scripts/get_inhouseros.sh       # builds InHouseROS v0.14.0 into .deps/
 cmake -B build && cmake --build build -j
 ./run.sh                        # Ctrl+C to stop
 ```
+
+`run.sh` and `run3d.sh` run `ihrs launch` on `launch/robot.launch` and
+`launch/rover3d.launch`. Those files list the programs, their order and their settings. A
+program that crashes is restarted, and so is one whose watched topic stops beating, which
+means it hangs. Every line a program prints gets its name in front, and the launch says when
+it starts, stops or restarts one:
+
+```console
+$ ihrs launch launch/rover3d.launch map=truth auto=--auto   # what MAP=truth AUTO=1 ./run3d.sh runs
+launch: sim3d started (pid 4100)
+...
+launch: terrain_map stalled: /terrain silent for 3.1s
+launch: terrain_map killed by signal 9
+launch: terrain_map restarting in 0.5s
+```
+
+`tests/launch.sh` checks it: it kills the controller and freezes the mapper, and both come back.
 
 `./watch.sh` does the same inside tmux, with the arbiter's decisions in their own pane, the
 latest values of every topic, and a `teleop` pane at the bottom.

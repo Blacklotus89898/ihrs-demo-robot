@@ -64,14 +64,17 @@ private:
 
 inline ihrs::core::Executor* g_executor = nullptr; // for the signal handler
 
-/// Runs `node` at `hz` until Ctrl+C or exec.stop().
+/// Runs `node` at `hz` until Ctrl+C, SIGTERM, SIGHUP (its terminal or tmux pane closed) or
+/// exec.stop(). Stopping this way removes the program's segments.
 inline void run(ihrs::core::Executor& exec, ihrs::core::Node& node, double hz) {
     g_executor = &exec;
     const auto on_signal = [](int) { g_executor->stop(); };
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
+    std::signal(SIGHUP, on_signal);
     exec.add_node(&node);
     exec.spin(hz);
     std::signal(SIGINT, SIG_DFL);
     std::signal(SIGTERM, SIG_DFL);
+    std::signal(SIGHUP, SIG_DFL);
 }
