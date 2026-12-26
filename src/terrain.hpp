@@ -101,7 +101,9 @@ struct Ground {
 
     /// Whether the rover can do its route here: gentle ground within 1 m of each corner, no
     /// hill centred within 1.5 m of one, no rock within 0.6 m of a leg or 0.5 m of a sample
-    /// rock, the far leg (y = 5) below 25 degrees, and every height under kTerrainTop.
+    /// rock, no rock's edge within 0.8 m of a corner (the planners keep the rover 0.55 m off
+    /// rocks: a corner must not be inside that margin), the far leg (y = 5) below 25 degrees,
+    /// and every height under kTerrainTop.
     [[nodiscard]] bool drivable() const {
         const double degree = std::numbers::pi / 180;
         for (const auto& p : kTerrainRoute) {
@@ -114,6 +116,11 @@ struct Ground {
             }
             for (const Hill& hill : hills) {
                 if (std::hypot(hill.x - p[0], hill.y - p[1]) < 1.5) {
+                    return false;
+                }
+            }
+            for (const Rock& r : rocks) {
+                if (std::hypot(r.x - p[0], r.y - p[1]) - r.radius < 0.8) {
                     return false;
                 }
             }

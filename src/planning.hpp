@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 using ihrs::algo::Vector2;
@@ -160,6 +161,32 @@ inline ap::Space space_of(const Terrain& t, const Vector2& start, double edge_re
                !t.cell_blocked(t.col(p.x()), t.row(p.y()));
     };
     return s;
+}
+
+/// Where to plan to: the goal itself, or if the rover cannot stand there (a rock's margin
+/// covers it) the centre of the nearest cell it can stand on, within `within` metres. With
+/// none that near, the goal as it was. The route counts reaching that spot as reaching the goal.
+inline Vector2 reachable_goal(const Terrain& t, const Vector2& goal, double within = 1.0) {
+    const int gi = t.col(goal.x());
+    const int gj = t.row(goal.y());
+    if (!t.cell_blocked(gi, gj)) {
+        return goal;
+    }
+    const int reach = static_cast<int>(std::ceil(within / t.resolution));
+    std::optional<Vector2> best;
+    for (int j = gj - reach; j <= gj + reach; ++j) {
+        for (int i = gi - reach; i <= gi + reach; ++i) {
+            if (t.cell_blocked(i, j)) {
+                continue;
+            }
+            const Vector2 c = t.centre(i, j);
+            const double d = (c - goal).norm();
+            if (d <= within && (!best || d < (*best - goal).norm())) {
+                best = c;
+            }
+        }
+    }
+    return best.value_or(goal);
 }
 
 /// Runs one planner, tuned for the 4 m room (kRoomTuning) or the hills (kHillsTuning).

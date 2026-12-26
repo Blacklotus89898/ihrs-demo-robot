@@ -18,7 +18,7 @@ foreach(program sim controller planner mux teleop mapper path_planner arbiter
   target_link_libraries(${program} PRIVATE ihrs::bridge)
 endforeach()
 foreach(program mapper path_planner arbiter controller elevation_mapper terrain_map teleop
-        rock_detector collector)
+        rock_detector collector planner)
   target_link_libraries(${program} PRIVATE ihrs::algo)
 endforeach()
 

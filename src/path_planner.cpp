@@ -42,7 +42,8 @@ public:
         planned_for_ = goal_value_->waypoint;
         const Terrain& terrain = *terrain_;
         const Vector2 start(where_->x, where_->y);
-        const Vector2 goal(goal_value_->x, goal_value_->y);
+        // A goal inside a rock's margin: the nearest spot the rover can stand on instead.
+        const Vector2 goal = reachable_goal(terrain, Vector2(goal_value_->x, goal_value_->y));
         const auto began = std::chrono::steady_clock::now();
         const auto path = run_planner(id_, terrain, start, goal, ++seed_, tune_);
         const double ms =

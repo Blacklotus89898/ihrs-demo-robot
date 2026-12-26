@@ -30,5 +30,10 @@ int main() {
         CHECK(std::abs(p.roll) < 10 * kDegree && std::abs(p.pitch) < 10 * kDegree);
         CHECK(std::hypot(p.x, p.y) < 0.2); // it stayed at the start
     }
+    // A rock where the check looks at the ground (seed 14 drew one there): still the ground.
+    Ground rocky = make_ground(0);
+    rocky.rocks.push_back({-4.0, 2.5, 0.27, 0.28});
+    World3d with_rock(rocky);
+    with_rock.check_terrain();
     std::printf("world sim ok\n");
 }

@@ -316,6 +316,11 @@ int main() {
         const Ground again = make_ground(seed);
         CHECK(ground.drivable());
         CHECK(ground.height(3, 0) - ground.height(1.5, 0) > 0.5); // the ridge blocks the first leg
+        for (const Rock& r : ground.rocks) { // corners stay clear of the rover's margin
+            for (const auto& c : kTerrainRoute) {
+                CHECK(std::hypot(r.x - c[0], r.y - c[1]) - r.radius >= 0.8);
+            }
+        }
         for (int k = 0; k < 100; ++k) {
             const double x = -half + 0.16 * k;
             const double y = half - 0.13 * k;
@@ -328,6 +333,43 @@ int main() {
     }
     CHECK(differ);
     std::printf("worlds ok\n");
+
+    // A waypoint inside a rock's margin (seed 8 of the first generator: this rock, 0.43 m from
+    // the corner at (6, 5)): the planners aim at the nearest free spot, and reaching that spot
+    // counts as reaching the waypoint.
+    {
+        Ground rocky = make_ground(0);
+        rocky.rocks = {{6.6, 5.41, 0.3, 0.31}};
+        auto e = std::make_unique<Elevation>();
+        for (int j = 0; j < e->height; ++j) {
+            for (int i = 0; i < e->width; ++i) {
+                const double x = e->origin_x + (i + 0.5) * e->resolution;
+                const double y = e->origin_y + (j + 0.5) * e->resolution;
+                e->h[j * e->width + i] = static_cast<float>(rocky.height_with_rocks(x, y));
+            }
+        }
+        const auto rocky_map = std::make_unique<TerrainMap>(to_terrain(*e));
+        const Terrain t = terrain_of(*rocky_map);
+        const Vector2 corner(6, 5);
+        CHECK(t.cell_blocked(t.col(6), t.row(5)));
+        CHECK(run_planner(kAStar, t, {6, 0}, corner, 1, kHillsTuning).empty());
+        const Vector2 spot = reachable_goal(t, corner);
+        CHECK(!t.cell_blocked(t.col(spot.x()), t.row(spot.y())));
+        CHECK((spot - corner).norm() > 0 && (spot - corner).norm() <= 1.0);
+        CHECK(!run_planner(kAStar, t, {6, 0}, spot, 1, kHillsTuning).empty());
+        CHECK(reachable_goal(t, Vector2(0, 0)) == Vector2(0, 0)); // a free goal stays
+        Terrain walled = t;
+        std::fill(walled.blocked.begin(), walled.blocked.end(), 1);
+        CHECK(reachable_goal(walled, corner) == corner); // nowhere free: the goal as it was
+
+        // A rock nearer the corner puts the spot past the route's 0.4 m: reaching it counts.
+        const Odom near{0, 6.8, 5, 0, 0, 0};
+        Route corners({{6, 5}, {0, 5}}, 0.4);
+        CHECK(!corners.advance(near));
+        CHECK(corners.advance(near, std::pair{6.8, 5.0}));
+        CHECK(corners.goal().waypoint == 1);
+    }
+    std::printf("blocked waypoint ok\n");
 
     // Scenario files: key = value lines, # comments; the command line wins.
     {
