@@ -319,6 +319,20 @@ seed 14 `sim3d` refused a sound world because a rock sat where it checks the gro
 2 tipped over once in three runs, with 4 runs at once; alone it reaches the end. See
 [docs/design/scenarios.md](docs/design/scenarios.md).
 
+### Training a driver (Python, in progress)
+
+A learned driver for rough ground is on its way: the network chooses speed and turn from a
+patch of the height map ahead, its tilt and the path, where `controller` uses one rule. It is
+trained outside the stack, in Python, on the very worlds `sim3d` drives in:
+
+```bash
+./build/sim3d --seed 1000 --dump-model /tmp/w   # /tmp/w.mjb, .heights, .cost and .ctrl
+```
+
+The training environment and how to set it up are in [training/](training/README.md); none of
+it is needed to build or run the demo. The design, and how it will be judged against today's
+controller, is [docs/design/rl-driver.md](docs/design/rl-driver.md).
+
 ## Run it
 
 You need Linux, GCC 11+ or Clang 14+, CMake 3.21+, and SDL2 for the viewer.

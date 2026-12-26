@@ -74,6 +74,10 @@ enable_testing()
 add_executable(test_robot tests/test_robot.cpp)
 target_link_libraries(test_robot PRIVATE ihrs::algo)
 add_test(NAME robot COMMAND test_robot)
+add_executable(test_rl_parity tests/test_rl_parity.cpp) # the observation, Python against C++
+target_link_libraries(test_rl_parity PRIVATE ihrs::algo)
+add_test(NAME rl_parity
+         COMMAND test_rl_parity ${PROJECT_SOURCE_DIR}/tests/data/rl_parity.txt)
 add_test(NAME drive COMMAND ${PROJECT_SOURCE_DIR}/tests/drive.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE_DIR:sim>)
@@ -84,6 +88,8 @@ if(TARGET sim3d)
   add_test(NAME rocks_sim COMMAND test_rocks_sim)
   add_test(NAME collect_sim COMMAND test_collect_sim)
   add_test(NAME world_sim COMMAND test_world_sim)
+  add_test(NAME dump_model
+           COMMAND ${PROJECT_SOURCE_DIR}/tests/dump_model.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME collector COMMAND ${PROJECT_SOURCE_DIR}/tests/collector.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME arm_teleop
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)

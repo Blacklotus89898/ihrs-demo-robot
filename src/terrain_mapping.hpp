@@ -4,6 +4,7 @@
 // messaging.
 
 #include "messages.hpp"
+#include "terrain.hpp"
 
 #include <ihrs/algo/perception/elevation_map.hpp>
 #include <ihrs/algo/perception/traversability.hpp>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace perception = ihrs::algo::perception;
@@ -82,4 +84,17 @@ inline TerrainMap to_terrain(const Elevation& e) {
                                           : static_cast<std::uint8_t>(std::lround(100 * t.cost[c]));
     }
     return m;
+}
+
+/// The true height map, rocks included, at the centres of the published cells.
+inline std::unique_ptr<Elevation> true_elevation(const Ground& ground) {
+    auto e = std::make_unique<Elevation>();
+    for (int j = 0; j < e->height; ++j) {
+        for (int i = 0; i < e->width; ++i) {
+            const double x = e->origin_x + (i + 0.5) * e->resolution;
+            const double y = e->origin_y + (j + 0.5) * e->resolution;
+            e->h[j * e->width + i] = static_cast<float>(ground.height_with_rocks(x, y));
+        }
+    }
+    return e;
 }
