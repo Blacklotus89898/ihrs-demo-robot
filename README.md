@@ -271,7 +271,7 @@ usually ends in a retry. If `collector` stops mid-pickup, `planner` drops its de
 simulated seconds without one and goes back to the route.
 
 `/collector` says what it is doing (step, target, try, collected, given up), and each step is
-printed (`collector: lifting rock 3 (try 2)`). A `/collect` sent before the collector has heard
+logged (`[collector] 05:34:29.530 info  lifting rock 3 (try 2)`). A `/collect` sent before the collector has heard
 the rover, its arm and the rocks waits for them; `/collect -1` skips the rocks it has already
 collected. With rocks from the truth it collects all six in about 4 minutes. From the lidar, in
 10 runs of `tests/collect.sh`, the first pickup worked 9 times and both 8 times: the rest were

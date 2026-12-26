@@ -13,6 +13,8 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <sstream>
+#include <string>
 
 class CollectorNode : public ihrs::core::Node {
 public:
@@ -80,7 +82,10 @@ public:
         const CollectorOutput out = collector_.step(*in_);
         in_->request.reset();
         if (!out.say.empty()) {
-            ihrs::core::log::info("%s", out.say.c_str());
+            std::istringstream lines(out.say); // one log line each
+            for (std::string line; std::getline(lines, line);) {
+                ihrs::core::log::info("%s", line.c_str());
+            }
         }
         if (out.arm) {
             arm_.publish(*out.arm);
