@@ -31,6 +31,7 @@ Tested with Python 3.14 on Linux.
 - `export.py`: turns a run into the plain-text policy file the robot loads
   (`policies/*.txt`, format in its docstring).
 - `evaluate.py`: drives a policy file on seeds it never trained on.
+- `replay.py`: races a run's generations on one world, in a MuJoCo window.
 
 ## Speed and baseline
 
@@ -58,6 +59,22 @@ steps. In the environment, on seeds 1–50 (never trained on), one episode each:
 
 The environment is not the full stack: the driver goes into the demo next, and the comparison
 that counts is the scenario runner's, on the same seeds.
+
+## Watching it learn
+
+`train.py` keeps a generation every `--every` seconds (`gen_01/`, `gen_02/`, ...). `replay.py`
+puts up to eight of them, first and last always, on one world, all from the same spot on the
+same route: red is the earliest, green the latest, gold has reached the end, grey has tipped
+over. Each rover has its own physics, so they drive through each other.
+
+```bash
+training/.venv/bin/python training/train.py --minutes 15 --every 60 --name gens
+training/.venv/bin/python training/replay.py training/runs/gens --world 7
+MUJOCO_GL=egl training/.venv/bin/python training/replay.py training/runs/gens --png race.png
+```
+
+Space pauses, R replays, N goes to the next world; the mouse moves the camera. `--speed 2` plays
+at twice real time. `--png` writes one frame (after `--at` seconds) without a window.
 
 ## Training on a Proxmox host
 
