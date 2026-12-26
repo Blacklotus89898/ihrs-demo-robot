@@ -1,6 +1,8 @@
 // The learned driver's observation, built in C++ from the inputs Python saved, must equal what
 // Python built (training/make_parity.py): the network is trained on one and runs on the other.
-// Usage: test_rl_parity <tests/data/rl_parity.txt>
+// Then the network: the actions src/mlp.hpp gives must equal export.py's, for the same file.
+// Usage: test_rl_parity <tests/data/rl_parity.txt> <repository root>
+#include "../src/mlp.hpp"
 #include "../src/rl_observation.hpp"
 #include "../src/terrain.hpp"
 #include "../src/terrain_mapping.hpp"
@@ -9,10 +11,11 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <string>
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: test_rl_parity <rl_parity.txt>\n");
+    if (argc != 3) {
+        std::fprintf(stderr, "usage: test_rl_parity <rl_parity.txt> <repository root>\n");
         return 2;
     }
     std::ifstream in(argv[1]);
@@ -55,8 +58,42 @@ int main(int argc, char** argv) {
             }
         }
     }
+
+    std::string tag;
+    std::string policy_file;
+    int network_cases = 0;
+    if (!(in >> tag >> policy_file >> network_cases) || tag != "network" || network_cases <= 0) {
+        std::fprintf(stderr, "no network cases after the observations\n");
+        return 1;
+    }
+    std::string error;
+    const auto mlp = Mlp::load(std::string(argv[2]) + "/" + policy_file, error);
+    if (!mlp) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    for (int c = 0; c < network_cases; ++c) {
+        std::array<float, kRlObservation> o{};
+        float expected[2] = {};
+        for (float& v : o) {
+            in >> v;
+        }
+        in >> expected[0] >> expected[1];
+        if (!in) {
+            std::fprintf(stderr, "network case %d: unreadable\n", c);
+            return 1;
+        }
+        const auto a = mlp->act(o);
+        for (int k = 0; k < 2; ++k) {
+            if (!(std::abs(a[static_cast<std::size_t>(k)] - expected[k]) <= 1e-5F)) {
+                std::fprintf(stderr, "network case %d, action %d: C++ %.9g, Python %.9g\n", c, k,
+                             a[static_cast<std::size_t>(k)], expected[k]);
+                ++bad;
+            }
+        }
+    }
     if (bad > 0) {
         return 1;
     }
-    std::printf("rl parity ok: %d cases\n", cases);
+    std::printf("rl parity ok: %d observation and %d network cases\n", cases, network_cases);
 }

@@ -371,6 +371,18 @@ inline double slow_down(double roll, double pitch) {
     return std::max(0.3, 1 - 0.7 * (tilt - 10 * kDeg) / (15 * kDeg));
 }
 
+/// A path counts as fresh for this long (simulated s) after it was planned: planners replan
+/// every second.
+inline constexpr double kFreshPath = 2.5;
+
+/// When the rover holds still, whoever drives it (controller or rl_driver): without a fresh
+/// path to its goal (path is nullptr), within kHoldDistance of the goal (the arm may be working)
+/// or tilted 30 degrees or more, where it could tip over.
+inline bool hold_still(const Path* path, const Goal& goal, const Odom& s, const Pose3d& pose) {
+    return path == nullptr || std::hypot(goal.x - s.x, goal.y - s.y) < kHoldDistance ||
+           slow_down(pose.roll, pose.pitch) == 0;
+}
+
 /// What the controller sends. path: a fresh path to the current goal, or nullptr. pose:
 /// the rover's tilt on the hills, or nullptr for the 2D robot. Without a path the 2D robot
 /// drives straight at its goal; the rover stops and waits for one, since straight ahead may
@@ -380,8 +392,8 @@ inline Twist autopilot(const Path* path, const Goal& goal, const Odom& s, const 
     if (pose == nullptr) {
         return path != nullptr ? follow(*path, s) : drive_to(goal, s);
     }
-    if (path == nullptr || std::hypot(goal.x - s.x, goal.y - s.y) < kHoldDistance) {
-        return {0, 0}; // no plan yet, or there: hold still (the arm may be working)
+    if (hold_still(path, goal, s, *pose)) {
+        return {0, 0};
     }
     Twist cmd = follow(*path, s, 0.8);
     const double keep = slow_down(pose->roll, pose->pitch);

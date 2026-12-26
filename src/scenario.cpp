@@ -309,7 +309,8 @@ int main(int argc, char** argv) {
     const std::string folder = own_folder();
     std::vector<std::string> args{std::string(DEMO_DIR) + "/launch/rover3d.launch",
                                   "build=" + folder, "seed=" + std::to_string(spec.seed),
-                                  "map=" + spec.map, "rocks=" + spec.map};
+                                  "map=" + spec.map, "rocks=" + spec.map,
+                                  "driver=" + driver_program(spec.driver)};
     if (view) {
         args.emplace_back("view=--view");
     }

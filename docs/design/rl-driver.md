@@ -1,6 +1,6 @@
 # A learned driver for rough ground
 
-Status: proposed (2026-12-26). Step 5 of
+Status: built (2026-12-26); all three success goals met (see Result). Step 5 of
 [automation and RL](https://github.com/Blacklotus89898/InHouseROS/blob/main/docs/design/rl-and-automation.md),
 built on the scenario runner ([scenarios.md](scenarios.md)).
 
@@ -27,6 +27,29 @@ close calls**, shown by numbers from the scenario runner.
 - and has a lower median of the worst tilt (`max(max_roll, max_pitch)`) than today's.
 
 Missing the tilt goal but meeting the other two still ships, as a documented result.
+
+## Result
+
+Seeds 1–50, `sensors`, x4, 4 at a time, `scripts/sweep.sh` with `driver = controller` and
+`driver = rl`:
+
+| | Reached | Median time | Median worst tilt | Largest tilt |
+|---|---|---|---|---|
+| controller | 50/50 | 49.0 s | 12.3° | 24.5° |
+| rl_driver | 50/50 | 41.2 s | 12.1° | 13.5° |
+
+- Reached at least 48/50: met (50).
+- Median time within 20% of today's: met, 16% faster (faster on 48 seeds).
+- Lower median worst tilt: met, by 0.2°, close to noise; the route's slopes set most of it. The
+  clearer gain is the worst case: 13.5° against 24.5°.
+
+The policy trained 15 minutes on a 4-core laptop (796 000 steps), not hours: it passed the
+environment's gate (50/50 reached, none tipped) and more training was not needed.
+
+One lesson for the next learned piece: the environment must see inputs the way the stack sends
+them. Training paths had points 0.1 m apart; the planners' can be metres apart. On those the
+network read its target 4 m away, outside anything it had seen, and backed up (seed 0: 167 s).
+`rl_driver` now resamples the path to 0.1 m (`densify`) before building the observation.
 
 ## Non-goals
 

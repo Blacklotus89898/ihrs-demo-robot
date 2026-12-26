@@ -9,6 +9,7 @@ map = sensors             # truth: plans on the real heights instead of what its
 rocks = ${map}            # truth: knows the rocks from the simulator, not its lidar
 view =                    # --view: opens sim3d's 3D window
 auto =                    # --auto: collects the rocks near the route by itself
+driver = controller --3d  # rl_driver: the learned driver (policies/rough_ground.txt) instead
 
 [defaults]
 path = ${build}
@@ -37,7 +38,7 @@ run = mux
 watch = /cmd_vel 3s
 
 [controller]
-run = controller --3d
+run = ${driver}
 watch = /cmd_vel_auto 3s
 
 [planner]

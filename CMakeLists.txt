@@ -22,6 +22,10 @@ foreach(program mapper path_planner arbiter controller elevation_mapper terrain_
   target_link_libraries(${program} PRIVATE ihrs::algo)
 endforeach()
 
+add_executable(rl_driver src/rl_driver.cpp) # the learned driver
+target_link_libraries(rl_driver PRIVATE ihrs::bridge ihrs::algo)
+target_compile_definitions(rl_driver PRIVATE DEMO_DIR="${PROJECT_SOURCE_DIR}")
+
 find_package(SDL2 QUIET)
 if(SDL2_FOUND)
   add_executable(viewer src/viewer.cpp)
@@ -77,7 +81,8 @@ add_test(NAME robot COMMAND test_robot)
 add_executable(test_rl_parity tests/test_rl_parity.cpp) # the observation, Python against C++
 target_link_libraries(test_rl_parity PRIVATE ihrs::algo)
 add_test(NAME rl_parity
-         COMMAND test_rl_parity ${PROJECT_SOURCE_DIR}/tests/data/rl_parity.txt)
+         COMMAND test_rl_parity ${PROJECT_SOURCE_DIR}/tests/data/rl_parity.txt
+                 ${PROJECT_SOURCE_DIR})
 add_test(NAME drive COMMAND ${PROJECT_SOURCE_DIR}/tests/drive.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME teleop COMMAND ${PROJECT_SOURCE_DIR}/tests/teleop.sh $<TARGET_FILE_DIR:sim>)
 add_test(NAME replay COMMAND ${PROJECT_SOURCE_DIR}/tests/replay.sh $<TARGET_FILE_DIR:sim>)

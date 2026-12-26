@@ -31,7 +31,7 @@ public:
         }
         // Planned within the last simulated seconds, for this goal.
         const bool fresh = path_ && path_->waypoint == target_->waypoint &&
-                           where_->time - path_->time < kFresh;
+                           where_->time - path_->time < kFreshPath;
         const Twist cmd = autopilot(fresh ? &*path_ : nullptr, *target_, *where_,
                                     hills_ ? &*pose_ : nullptr);
         if (hills_) {
@@ -58,7 +58,6 @@ private:
     std::optional<Pose3d> pose_;
     std::optional<Odom> where_;
     std::optional<Goal> target_;
-    static constexpr double kFresh = 2.5; // simulated s; planners replan every 1 s
     std::optional<Path> path_;
     Output<Twist> cmd_;
     Input<Odom> odom_;
