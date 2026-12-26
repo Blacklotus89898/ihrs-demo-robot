@@ -213,8 +213,25 @@ static void pick_after_drive_holds() {
     CHECK(r.step() == 2 && r.goal.x == 2 && r.goal.y == 0.05);
 }
 
+static void drive_into_margin() {
+    // (6, 0) lies in a rock's margin: the planners aim at (5.4, 0), and so is it reached.
+    Run r("drive_to 6 0\nwait 1\n");
+    r.in.reachable = [](Vector2 p) { return p.x() == 6 ? Vector2(5.4, 0) : p; };
+    r.tick();
+    CHECK(r.goal.x == 6 && r.goal.y == 0); // the goal as written: the planners move it
+    r.at(5.35, 0);
+    r.tick();
+    CHECK(r.step() == 2);
+    Run plain("drive_to 6 0\nwait 1\n"); // no terrain known yet: the target as written
+    plain.tick();
+    plain.at(5.35, 0);
+    plain.tick();
+    CHECK(plain.step() == 1);
+}
+
 int main() {
     parse_ok();
+    drive_into_margin();
     pick_after_drive_holds();
     drive_and_return();
     drive_time_limit();

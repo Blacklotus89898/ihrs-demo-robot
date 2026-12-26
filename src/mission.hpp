@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -132,6 +133,9 @@ struct MissionInput {
     std::optional<CollectorState> collector;
     std::optional<Detour> detour;   // the collector's trip to a rock
     std::optional<double> command;  // a /mission_cmd that came in
+    // Where the planners aim for a target (reachable_goal: beside a rock whose margin covers
+    // it); empty until the terrain is known, then targets count as written.
+    std::function<Vector2(Vector2)> reachable;
 };
 
 struct MissionOutput {
@@ -333,7 +337,9 @@ private:
     void progress() {
         const MissionStep& s = current();
         if (const auto t = target()) {
-            const double d = std::hypot(t->first - in_->odom.x, t->second - in_->odom.y);
+            const Vector2 aim = in_->reachable ? in_->reachable(Vector2(t->first, t->second))
+                                               : Vector2(t->first, t->second);
+            const double d = std::hypot(aim.x() - in_->odom.x, aim.y() - in_->odom.y);
             const double limit = kDriveBase + kDrivePerMetre * std::hypot(t->first - from_.first,
                                                                           t->second - from_.second);
             if (d < kReached) {
