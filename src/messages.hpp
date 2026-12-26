@@ -215,3 +215,18 @@ struct CollectorState {
     std::int32_t failed{0}; // pickups given up
     std::int32_t pad{0};
 };
+
+/// What a mission is doing (src/mission.hpp). step: from 1, 0 before the first; state: a
+/// MissionState; reason: a MissionReason, why the last step was skipped or the mission failed.
+struct MissionStatus {
+    double time{0};
+    std::int32_t step{0}, steps{0};
+    std::int32_t state{0}, reason{0};
+};
+
+enum class MissionState : std::int32_t { Running, Paused, Done, Failed, Aborted };
+/// NoRock and PickFailed skip a pick; TimeLimit and Tipping fail the mission.
+enum class MissionReason : std::int32_t { None, TimeLimit, Tipping, NoRock, PickFailed };
+
+/// Sent on /mission_cmd, from the terminal: ihrs topic pub /mission_cmd 1.
+inline constexpr double kMissionCmdPause = 1, kMissionCmdResume = 2, kMissionCmdAbort = 3;

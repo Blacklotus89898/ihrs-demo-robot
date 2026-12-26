@@ -1,0 +1,8 @@
+# A short job on the hills: to the far corner, a rock into the bin, round the ridge's end,
+# a pause, then back to where it started. The corners are the route's (src/terrain.hpp),
+# which every drawn world keeps free of rocks.
+drive_to 6 0
+pick nearest
+drive_to 6 5
+wait 2
+return

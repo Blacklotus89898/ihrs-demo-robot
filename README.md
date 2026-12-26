@@ -284,6 +284,43 @@ the decision:
 
 ![viewer3d during a pickup: rock 0 in the bin, rock 1 lifted onto the deck and ringed on the right](docs/viewer3d-collect.png)
 
+### Missions: a job without the keyboard
+
+A mission is a text file of steps, one per line (`#` starts a comment):
+
+```
+drive_to 6 0      # to (6, 0), within 0.25 m
+pick nearest      # the collector puts the nearest rock in the bin (or: pick 3, by its id)
+drive_to 6 5
+wait 2            # seconds, holding still
+return            # back to where the mission started
+```
+
+`MISSION=missions/tour.mission ./run3d.sh` runs `mission` in place of `planner`: it sends the
+goals, asks the collector for rocks with `/collect` and follows its `/detour`, and prints each
+step (`step 2/5: pick nearest`, under `[planner]`, the launch file's name for it). A mistake in the file stops it before anything
+starts, with the line (`tour.mission:2: unknown step 'fly'`). `/mission_status` holds the step,
+how many there are, running / paused / done / failed / aborted, and why. From another terminal:
+
+```bash
+# 1 pause, 2 resume, 3 abort
+ihrs topic pub /mission_cmd 1 --as f64 --segment /robot_mission_cmd --count 1
+```
+
+Paused or aborted, the rover holds where it is; the keyboard can still take over through the
+mux. When something goes wrong:
+
+- a pickup the collector gives up on, or no rock known (the collector still idle after 5 s):
+  the step is skipped, and the mission goes on;
+- tilted 30 degrees or more for 5 s: the mission fails, "tipping, needs help";
+- a drive not done in 30 s plus 10 s per metre, or a pickup in 120 s: the mission fails.
+
+Waits and time limits count only running time, not paused. When the mission ends `mission`
+stays and holds the rover there; Ctrl+C ends it all. `tests/mission.sh` runs the tour (done in
+about 90 simulated seconds on the demo's world, with a rock in the bin) and an abort. Not yet:
+`scan`, `place x y z` (the arm only drops rocks in the bin), branches or loops; the design is
+[docs/design/missions.md](docs/design/missions.md).
+
 ### Scenarios: many worlds, unattended
 
 One run on one world shows little. `sim3d --seed N` drives on a world drawn from the seed (its
