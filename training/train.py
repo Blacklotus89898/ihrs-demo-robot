@@ -4,6 +4,10 @@ Usage: training/.venv/bin/python training/train.py [--minutes M] [--envs N] [--n
                                                    [--resume DIR]
 Every few minutes it prints, over the last 100 episodes: how many reached the path's end, how
 many tipped over, and the median worst tilt. Then: export.py turns the run into a policy file.
+
+--resume loads the run's model.zip and normalize.pkl, which are pickles: loading one runs code
+from it. Resume only runs you made (here, or in your own container), never one you were sent.
+The policy file the demo uses (policies/*.txt) is plain numbers, so the robot never unpickles.
 """
 import argparse
 import collections

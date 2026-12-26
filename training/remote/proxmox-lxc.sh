@@ -30,7 +30,10 @@ for v in CORES MEMORY_MB DISK_GB; do
   [[ "${!v}" =~ ^[0-9]+$ ]] || { echo "$v must be a number"; exit 2; }
 done
 
-host() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$PVE_HOST" "$@"; }
+# ssh hands the host's shell one string, which it splits again: quote every argument, or
+# `in_ct bash -c 'a && b'` would run b on the host. host_sh sends a shell line as it is.
+host_sh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$PVE_HOST" "$1"; }
+host() { host_sh "$(printf '%q ' "$@")"; }
 ct_id() {
   [ -f "$state" ] || { echo "no container yet: run create first"; exit 1; }
   cat "$state"
@@ -39,7 +42,7 @@ in_ct() { local id; id="$(ct_id)"; host pct exec "$id" -- "$@"; }
 
 # The newest Debian standard template already on the host, 13 before 12.
 template() {
-  host "pveam list local 2>/dev/null | awk '{print \$1}' | grep -E 'debian-1[23]-standard' |
+  host_sh "pveam list local 2>/dev/null | awk '{print \$1}' | grep -E 'debian-1[23]-standard' |
         sort -V | tail -1"
 }
 
@@ -61,7 +64,7 @@ case "$step" in
     host pct create "$id" "$tpl" --hostname "$CT_NAME" --cores "$CORES" --memory "$MEMORY_MB" \
       --swap 0 --rootfs "$STORAGE:$DISK_GB" --net0 "name=eth0,bridge=$BRIDGE,ip=dhcp" \
       --unprivileged 1 --features nesting=1 --onboot 0 --tags throwaway \
-      --description "'InHouseROS demo: driver training. Throwaway: proxmox-lxc.sh destroy.'"
+      --description "InHouseROS demo: driver training. Throwaway: proxmox-lxc.sh destroy."
     echo "$id" > "$state"
     host pct start "$id"
     for _ in $(seq 30); do # DHCP and DNS
@@ -74,7 +77,8 @@ case "$step" in
     in_ct bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq &&
                    apt-get install -y -qq python3-venv ca-certificates >/dev/null'
     in_ct mkdir -p /root/demo
-    tar -C "$root" -cf - training/*.py training/requirements.txt training/tests training/worlds |
+    (cd "$root" &&
+      tar -cf - training/*.py training/requirements.txt training/tests training/worlds) |
       in_ct tar -xf - -C /root/demo
     in_ct bash -c 'cd /root/demo && python3 -m venv training/.venv &&
                    training/.venv/bin/pip install -q -r training/requirements.txt \
