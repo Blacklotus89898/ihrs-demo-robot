@@ -161,7 +161,8 @@ class RoverEnv(gym.Env):
         mujoco.mj_forward(m, d)
 
     def make_path(self, x, y, yaw, straight=None):
-        """A path the way the stack gives one: points 0.1 m apart, 1 to 5 legs of 1-3 m, each
+        """A path as rl_driver sees one (src/rl_observation.hpp's densify; the planners' own can
+        have points metres apart): points 0.1 m apart, 1 to 5 legs of 1-3 m, each
         through cells the planners allow (the first leg within 60 degrees of ahead). `straight`:
         one leg that long, straight ahead, allowed or not (for tests)."""
         rng = self.np_random

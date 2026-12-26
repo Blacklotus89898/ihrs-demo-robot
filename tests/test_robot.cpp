@@ -384,7 +384,11 @@ int main() {
         CHECK(spec.seed == 9 && spec.map == "truth" && spec.speed == 8 && spec.time_limit == 30);
         const ScenarioSpec plain = parse_scenario("", {});
         CHECK(plain.seed == 0 && plain.map == "sensors" && plain.speed == 4 &&
-              plain.time_limit == 240);
+              plain.time_limit == 240 && plain.driver == "controller");
+        CHECK(parse_scenario("driver = rl\n", {}).driver == "rl");
+        CHECK(parse_scenario("driver = rl\n", {"driver=controller"}).driver == "controller");
+        CHECK(driver_program("controller") == "controller --3d");
+        CHECK(driver_program("rl") == "rl_driver");
         const auto rejects = [](const std::string& text, const std::string& word) {
             try {
                 (void)parse_scenario(text, {});
@@ -400,6 +404,7 @@ int main() {
         CHECK(rejects("seed = -1\n", "seed"));
         CHECK(rejects("map = moon\n", "map"));
         CHECK(rejects("seed 7\n", "seed 7"));
+        CHECK(rejects("driver = autopilot\n", "driver"));
     }
 
     // Run statistics: distance and climb, tilt, the planners' wins, and the end of a run.
@@ -431,10 +436,11 @@ int main() {
         ScenarioSpec spec;
         spec.seed = 7;
         spec.map = "truth";
+        spec.driver = "rl";
         const std::string row = stats.csv_row(spec, "reached", 100);
-        CHECK(row.rfind("7,truth,reached,100.0,5.00,1.00,5.0,12.0,2,0,2,1,2,1", 0) == 0);
-        CHECK(std::count(row.begin(), row.end(), ',') == 13);
-        CHECK(std::count(kCsvHeader, kCsvHeader + std::strlen(kCsvHeader), ',') == 13);
+        CHECK(row == "7,truth,reached,100.0,5.00,1.00,5.0,12.0,2,0,2,1,2,1,rl");
+        CHECK(std::count(kCsvHeader, kCsvHeader + std::strlen(kCsvHeader), ',') == 14);
+        CHECK(std::string(kCsvHeader).ends_with(",restarts,driver"));
         RunStats tipping;
         tipping.goal({0, 0, 0, 1});
         tipping.pose({5, 1, 1, 0, 0, 31 * degree, 0});
@@ -591,6 +597,14 @@ int main() {
     Pose3d steep{};
     steep.pitch = 31 * deg;
     CHECK(autopilot(&line, east, here, &steep).speed == 0);
+    // The rule both drivers hold still by: no fresh path, at the goal, or tilted 30 degrees.
+    CHECK(hold_still(nullptr, east, here, level));
+    CHECK(!hold_still(&line, east, here, level));
+    CHECK(hold_still(&line, east, here, steep));
+    CHECK(hold_still(&line, Goal{0.1, 0, 1, 0}, here, level));
+    Pose3d tilted_29{};
+    tilted_29.roll = 29 * deg;
+    CHECK(!hold_still(&line, east, here, tilted_29));
     std::printf("slopes ok\n");
 
     // Detours become goals the planners see as new; at its goal the rover holds still.
@@ -1332,6 +1346,31 @@ int main() {
         const TerrainMap t = to_terrain(*e);
         const HeightGrid g = grid_of(t);
         CHECK(g.h == t.h && g.width == kElevationCells && g.resolution == t.resolution);
+        // The stack's paths can have points metres apart; the driver trained on 0.1 m.
+        Path sparse{};
+        sparse.count = 3;
+        sparse.x[1] = 1.0F;  // 1 m east
+        sparse.x[2] = 1.0F;  // then 0.25 m north
+        sparse.y[2] = 0.25F;
+        const Path dense = densify(sparse, 0.1);
+        CHECK(dense.count == 10 + 2 + 1); // 10 on the first leg, 2 on the second, the end
+        CHECK(dense.x[5] == 0.5F && dense.y[5] == 0 && dense.x[11] == 1.0F &&
+              std::abs(dense.y[11] - 0.125F) < 1e-6F);
+        CHECK(dense.x[12] == 1.0F && dense.y[12] == 0.25F && dense.time == sparse.time);
+        Path tiny{};
+        tiny.count = 2;
+        tiny.x[1] = 0.05F; // shorter than the spacing: one point, then the end
+        CHECK(densify(tiny, 0.1).count == 2);
+        Path single{};
+        single.count = 1;
+        single.x[0] = 3.0F;
+        CHECK(densify(single, 0.1).count == 1 && densify(single, 0.1).x[0] == 3.0F);
+        Path far{};
+        far.count = 2;
+        far.x[1] = 30.0F; // 300 points would not fit: as many as fit, then the true end
+        const Path cut = densify(far, 0.1);
+        CHECK(cut.count == kMaxPath && cut.x[kMaxPath - 1] == 30.0F &&
+              std::abs(cut.x[kMaxPath - 2] - 0.1F * (kMaxPath - 2)) < 1e-4F);
         std::printf("rl observation ok\n");
     }
     {

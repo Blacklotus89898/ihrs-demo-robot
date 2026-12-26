@@ -22,11 +22,17 @@ struct ScenarioSpec {
     std::string map{"sensors"}; // truth or sensors, as in run3d.sh
     double speed{4};            // times real time
     double time_limit{240};     // simulated seconds
+    std::string driver{"controller"}; // controller or rl (the learned driver, rl_driver)
 };
+
+/// The launch file's `driver` for a scenario's driver.
+inline std::string driver_program(const std::string& driver) {
+    return driver == "rl" ? "rl_driver" : "controller --3d";
+}
 
 inline constexpr const char* kCsvHeader =
     "seed,map,result,time_s,distance_m,climbed_m,max_roll_deg,max_pitch_deg,wins_astar,wins_prm,"
-    "wins_rrt,wins_rrtstar,switches,restarts";
+    "wins_rrt,wins_rrtstar,switches,restarts,driver";
 
 namespace scenario_detail {
 
@@ -72,6 +78,11 @@ inline void set(ScenarioSpec& spec, const std::string& line) {
             throw std::invalid_argument("map must be truth or sensors, not '" + value + "'");
         }
         spec.map = value;
+    } else if (key == "driver") {
+        if (value != "controller" && value != "rl") {
+            throw std::invalid_argument("driver must be controller or rl, not '" + value + "'");
+        }
+        spec.driver = value;
     } else if (key == "speed") {
         spec.speed = positive(key, value);
     } else if (key == "time_limit") {
@@ -158,10 +169,10 @@ public:
     [[nodiscard]] std::string csv_row(const ScenarioSpec& spec, const std::string& result,
                                       double sim_time) const {
         char row[256];
-        std::snprintf(row, sizeof row, "%u,%s,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d",
+        std::snprintf(row, sizeof row, "%u,%s,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%s",
                       spec.seed, spec.map.c_str(), result.c_str(), sim_time, distance_, climbed_,
                       max_roll_deg(), max_pitch_deg(), wins_[kAStar], wins_[kPrm], wins_[kRrt],
-                      wins_[kRrtStar], switches_, restarts_);
+                      wins_[kRrtStar], switches_, restarts_, spec.driver.c_str());
         return row;
     }
 

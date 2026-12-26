@@ -33,6 +33,31 @@ inline HeightGrid grid_of(const TerrainMap& t) {
     return {t.h, t.origin_x, t.origin_y, t.resolution, t.width, t.height};
 }
 
+/// The path with points `spacing` apart, as the driver saw them in training (rover_env.py's
+/// make_path): each leg of length L gets max(1, int(L / spacing)) evenly spaced points from its
+/// start, then the path's end. The planners' paths can have points metres apart. A path too long
+/// for kMaxPath keeps as many points as fit, then its true end.
+inline Path densify(const Path& in, double spacing) {
+    Path out = in;
+    if (in.count < 2) {
+        return out;
+    }
+    out.count = 0;
+    for (int i = 0; i + 1 < in.count && out.count < kMaxPath - 1; ++i) {
+        const double dx = in.x[i + 1] - in.x[i], dy = in.y[i + 1] - in.y[i];
+        const int n = std::max(1, static_cast<int>(std::hypot(dx, dy) / spacing));
+        for (int k = 0; k < n && out.count < kMaxPath - 1; ++k) {
+            out.x[out.count] = static_cast<float>(in.x[i] + dx * k / n);
+            out.y[out.count] = static_cast<float>(in.y[i] + dy * k / n);
+            ++out.count;
+        }
+    }
+    out.x[out.count] = in.x[in.count - 1];
+    out.y[out.count] = in.y[in.count - 1];
+    ++out.count;
+    return out;
+}
+
 /// The height of the cell holding (x, y); NaN if unknown or off the grid.
 inline double height_at(const HeightGrid& g, double x, double y) {
     const double i = std::floor((x - g.origin_x) / g.resolution);
