@@ -52,10 +52,10 @@ Missing the tilt goal but meeting the other two still ships, as a documented res
 
 ### The job
 
-The policy does what `controller --3d` does between the arbiter and the mux: it gets a target
-point 0.8 m along the chosen path (the lookahead `controller --3d` uses) and sends a `Twist` (speed, turn rate) to
-`/cmd_vel_auto`, 20 times a simulated second. Routing, rock margins and waypoints stay with the
-planners; the policy decides how to drive to the next point over the ground in front of it.
+The policy does what `controller --3d` does between the arbiter and the mux: it gets a target point
+0.8 m along the chosen path (the lookahead `controller --3d` uses) and sends a `Twist` (speed, turn
+rate) to `/cmd_vel_auto`, 20 times a simulated second. Routing, rock margins and waypoints stay with
+the planners; the policy decides how to drive to the next point over the ground in front of it.
 
 ### Exporting the world
 
@@ -80,9 +80,10 @@ model is the world `sim3d` would drive in. Python loads it with `mujoco.MjModel.
     relative to the rover's height, rocks included.
 - **Action:** speed and turn rate, scaled from [-1, 1] to -0.3..0.8 m/s and -3..3 rad/s:
   today's controller's ranges, plus a little reverse to back off a slope.
-- **Reward:** progress along the path each step; a bonus for reaching its end; minus a cost on tilt above 10°, growing
-  with it; minus a large cost on tip-over; minus a small cost on changing the command abruptly.
-  The weights are the builder's to tune; they are written in the file with a line on why.
+- **Reward:** progress along the path each step; a bonus for reaching its end; minus a cost on tilt
+  above 10°, growing with it; minus a large cost on tip-over; minus a small cost on changing the
+  command abruptly. The weights are the builder's to tune; they are written in the file with a line
+  on why.
 - **Randomized per episode:** seed, friction, rover mass, motor gain, and noise on the height
   patch and the IMU, so the policy does not learn one world or perfect sensors.
 
