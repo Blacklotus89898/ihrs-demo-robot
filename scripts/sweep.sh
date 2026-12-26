@@ -16,7 +16,8 @@ out="${5:-sweep.csv}"
   { echo "first seed, count and jobs must be numbers"; exit 2; }
 [ -r "$file" ] || { echo "cannot read $file"; exit 2; }
 scenario="${BUILD:-$(dirname "$0")/../build}/scenario"
-[ -x "$scenario" ] || { echo "$scenario was not built (MuJoCo missing: scripts/get_mujoco.sh)"; exit 1; }
+[ -x "$scenario" ] ||
+  { echo "$scenario was not built (MuJoCo missing: scripts/get_mujoco.sh)"; exit 1; }
 rows="$(mktemp -d)"
 trap 'rm -rf "$rows"' EXIT
 
@@ -30,10 +31,10 @@ seq "$first" $((first + count - 1)) |
 } >"$out"
 missing=$((count - $(tail -n +2 "$out" | wc -l)))
 [ "$missing" -eq 0 ] || echo "$missing run(s) gave no row: see a log with scenario alone"
-awk -F, 'NR > 1 { n++; if ($3 == "reached") { r++; t[r] = $4 } }
-  END {
-    asort(t)
-    median = r == 0 ? "-" : (r % 2 ? t[(r + 1) / 2] : (t[r / 2] + t[r / 2 + 1]) / 2)
-    printf "reached %d of %d (%d%%), median time %s s\n", r, n, n ? 100 * r / n : 0, median
-  }' "$out"
+# The median time of the runs that reached the end; plain awk (no asort, which only gawk has).
+median="$(tail -n +2 "$out" | awk -F, '$3 == "reached" { print $4 }' | sort -n |
+  awk '{ t[NR] = $1 } END { if (NR == 0) print "-"; else if (NR % 2) print t[(NR + 1) / 2]
+                   else print (t[NR / 2] + t[NR / 2 + 1]) / 2 }')"
+tail -n +2 "$out" | awk -F, -v median="$median" '{ n++; if ($3 == "reached") r++ }
+  END { printf "reached %d of %d (%d%%), median time %s s\n", r, n, n ? 100 * r / n : 0, median }'
 echo "rows in $out"
