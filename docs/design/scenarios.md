@@ -103,7 +103,7 @@ time_limit = 240    # simulated seconds
   pitch; `timeout` when the run's simulated time passes `time_limit`; `failed` when `ihrs
   launch` exits first (a required program gave up). Then SIGINT to `ihrs launch`, and wait.
 - **Row**, appended to `--csv` (default `scenarios.csv`, with a header when the file is new):
-  `seed,map,result,time_s,distance_m,climbed_m,max_roll_deg,max_pitch_deg,wins_astar,wins_prm,wins_rrt,wins_rrtstar,switches,restarts,driver,steps_done,steps_skipped`
+  `seed,map,result,time_s,distance_m,climbed_m,max_roll_deg,max_pitch_deg,wins_astar,wins_prm,wins_rrt,wins_rrtstar,switches,restarts,driver,steps_done,steps_skipped,skipped_no_rock`
   (`restarts`: the `restarting` lines of `ihrs launch`). The same row is printed.
 - Exit status: 0 for `reached` or `done`, 1 otherwise, 2 for a bad file or option.
 

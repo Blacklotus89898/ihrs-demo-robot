@@ -28,8 +28,8 @@ cat "$tmp/r.csv"
 [ "$(wc -l <"$tmp/r.csv")" -eq 2 ] || { echo "expected a header and one row"; exit 1; }
 head -1 "$tmp/r.csv" | grep -q '^seed,map,result,' || { echo "no header"; exit 1; }
 row="$(tail -1 "$tmp/r.csv")"
-[ "$(awk -F, '{print NF}' <<<"$row")" -eq 17 ] || { echo "the row has not 17 fields"; exit 1; }
-grep -q '^0,truth,reached,.*,controller,0,0$' <<<"$row" || { echo "not reached: $row"; exit 1; }
+[ "$(awk -F, '{print NF}' <<<"$row")" -eq 18 ] || { echo "the row has not 18 fields"; exit 1; }
+grep -q '^0,truth,reached,.*,controller,0,0,0$' <<<"$row" || { echo "not reached: $row"; exit 1; }
 
 status=0
 "$bin/scenario" "$tmp/lap.scenario" seed=1 map=sensors time_limit=20 --csv "$tmp/r.csv" ||
@@ -43,14 +43,20 @@ status=0
 "$bin/scenario" "$tmp/lap.scenario" driver=rl time_limit=30 --csv "$tmp/r.csv" || status=$?
 [ "$status" -le 1 ] || { echo "driver=rl: exit $status"; exit 1; }
 [ "$(wc -l <"$tmp/r.csv")" -eq 4 ] || { echo "driver=rl gave no row"; cat "$tmp/r.csv"; exit 1; }
-tail -1 "$tmp/r.csv" | grep -Eq '^0,truth,(reached|tipped|timeout|failed),.*,rl,0,0$' ||
+tail -1 "$tmp/r.csv" | grep -Eq '^0,truth,(reached|tipped|timeout|failed),.*,rl,0,0,0$' ||
   { echo "bad row: $(tail -1 "$tmp/r.csv")"; exit 1; }
+
+printf 'seed,map,result\n0,truth,reached\n' >"$tmp/old.csv" # other columns: refused, kept
+status=0
+"$bin/scenario" "$tmp/lap.scenario" --csv "$tmp/old.csv" 2>"$tmp/err" || status=$?
+[ "$status" == 2 ] && grep -q "other columns" "$tmp/err" && [ "$(wc -l <"$tmp/old.csv")" == 2 ] ||
+  { echo "old csv: exit $status, said $(cat "$tmp/err")"; exit 1; }
 
 tour="$(cd "$(dirname "$0")/.." && pwd)/missions/tour.mission"
 status=0
 "$bin/scenario" "$tmp/lap.scenario" mission="$tour" --csv "$tmp/r.csv" || status=$?
 [ "$status" == 0 ] || { echo "tour: exit $status"; tail -3 "$tmp/r.csv"; exit 1; }
-tail -1 "$tmp/r.csv" | grep -Eq '^0,truth,done,.*,controller,5,0$' ||
+tail -1 "$tmp/r.csv" | grep -Eq '^0,truth,done,.*,controller,5,0,0$' ||
   { echo "tour not done: $(tail -1 "$tmp/r.csv")"; exit 1; }
 printf 'wait 1\nfly 2\n' >"$tmp/bad.mission"
 status=0

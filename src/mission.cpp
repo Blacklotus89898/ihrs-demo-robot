@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -29,6 +30,14 @@ public:
           detour_(node, "/detour", [this](const Detour& d) { in_.detour = d; },
                   ihrs::ipc::Start::Latest),
           // Latest: `ihrs topic pub --count 1` may be gone before this reads the segment.
+          terrain_in_(node, "/terrain",
+                      [this](const TerrainMap& m) {
+                          terrain_ = terrain_of(m);
+                          in_.reachable = [this](Vector2 p) {
+                              return reachable_goal(*terrain_, p);
+                          };
+                      },
+                      ihrs::ipc::Start::Latest),
           command_(node, "/mission_cmd", [this](const double& c) { in_.command = c; },
                    ihrs::ipc::Start::Latest) {}
 
@@ -62,6 +71,8 @@ private:
     Input<Pose3d> pose_;
     Input<CollectorState> collector_;
     Input<Detour> detour_;
+    std::optional<Terrain> terrain_;
+    Input<TerrainMap> terrain_in_;
     Input<double> command_;
 };
 

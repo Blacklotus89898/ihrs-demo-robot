@@ -410,6 +410,10 @@ int main() {
         CHECK(parse_scenario("mission = missions/tour.mission # the tour\n", {}).mission ==
               "missions/tour.mission");
         CHECK(parse_scenario("", {}).mission.empty());
+        CHECK(header_matches(kCsvHeader));
+        CHECK(header_matches(std::string(kCsvHeader) + "\r")); // written on Windows
+        CHECK(!header_matches("seed,map,result,time_s,distance_m"));
+        CHECK(!header_matches(""));
     }
 
     // Run statistics: distance and climb, tilt, the planners' wins, and the end of a run.
@@ -443,9 +447,10 @@ int main() {
         spec.map = "truth";
         spec.driver = "rl";
         const std::string row = stats.csv_row(spec, "reached", 100);
-        CHECK(row == "7,truth,reached,100.0,5.00,1.00,5.0,12.0,2,0,2,1,2,1,rl,0,0");
-        CHECK(std::count(kCsvHeader, kCsvHeader + std::strlen(kCsvHeader), ',') == 16);
-        CHECK(std::string(kCsvHeader).ends_with(",restarts,driver,steps_done,steps_skipped"));
+        CHECK(row == "7,truth,reached,100.0,5.00,1.00,5.0,12.0,2,0,2,1,2,1,rl,0,0,0");
+        CHECK(std::count(kCsvHeader, kCsvHeader + std::strlen(kCsvHeader), ',') == 17);
+        CHECK(std::string(kCsvHeader)
+                  .ends_with(",restarts,driver,steps_done,steps_skipped,skipped_no_rock"));
         RunStats tipping;
         tipping.goal({0, 0, 0, 1});
         tipping.pose({5, 1, 1, 0, 0, 31 * degree, 0});
@@ -458,6 +463,7 @@ int main() {
         stats.expect_mission();
         const auto status = [](MissionState state, int step, int skipped) {
             MissionStatus m;
+            m.no_rock = skipped > 0 ? 1 : 0;
             m.step = step;
             m.steps = 5;
             m.state = static_cast<int>(state);
@@ -472,12 +478,12 @@ int main() {
         stats.mission(status(MissionState::Done, 5, 1));
         CHECK(stats.result(60, 240) == "done");
         ScenarioSpec spec;
-        CHECK(stats.csv_row(spec, "done", 60).ends_with(",controller,5,1"));
+        CHECK(stats.csv_row(spec, "done", 60).ends_with(",controller,5,1,1"));
         RunStats failing;
         failing.expect_mission();
         failing.mission(status(MissionState::Failed, 2, 0));
         CHECK(failing.result(30, 240) == "mission_failed");
-        CHECK(failing.csv_row(spec, "mission_failed", 30).ends_with(",1,0")); // step 1 done
+        CHECK(failing.csv_row(spec, "mission_failed", 30).ends_with(",1,0,0")); // step 1 done
     }
     std::printf("scenario ok\n");
 

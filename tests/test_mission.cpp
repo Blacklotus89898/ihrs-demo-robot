@@ -53,6 +53,9 @@ struct Run {
     MissionOutput tick() {
         in.time += 0.05;
         in.odom.time = in.time;
+        if (in.collector && collector_alive) {
+            in.collector->time = in.time; // a live collector stamps each state it sends
+        }
         MissionOutput out = mission.step(in);
         in.command.reset();
         if (out.goal) {
@@ -83,6 +86,7 @@ struct Run {
     MissionInput in{};
     Goal goal{};
     std::vector<double> collects;
+    bool collector_alive = true;
 };
 
 static CollectorState collector(Step step, int collected, int failed) {
@@ -144,6 +148,7 @@ static void pick_no_rock() {
     CHECK(r.step() == 1);
     r.for_seconds(0.2);
     CHECK(r.step() == 2 && r.reason() == MissionReason::NoRock);
+    CHECK(r.mission.status(r.in.time).no_rock == 1);
 }
 
 static void wait_with_pause() {
@@ -213,8 +218,42 @@ static void pick_after_drive_holds() {
     CHECK(r.step() == 2 && r.goal.x == 2 && r.goal.y == 0.05);
 }
 
+static void drive_into_margin() {
+    // (6, 0) lies in a rock's margin: the planners aim at (5.4, 0), and so is it reached.
+    Run r("drive_to 6 0\nwait 1\n");
+    r.in.reachable = [](Vector2 p) { return p.x() == 6 ? Vector2(5.4, 0) : p; };
+    r.tick();
+    CHECK(r.goal.x == 6 && r.goal.y == 0); // the goal as written: the planners move it
+    r.at(5.35, 0);
+    r.tick();
+    CHECK(r.step() == 2);
+    Run plain("drive_to 6 0\nwait 1\n"); // no terrain known yet: the target as written
+    plain.tick();
+    plain.at(5.35, 0);
+    plain.tick();
+    CHECK(plain.step() == 1);
+}
+
+static void pick_collector_gone() {
+    Run r("pick nearest\nwait 1\n");
+    r.at(1, 1);
+    r.in.detour = Detour{4, 4, 2, 1};
+    r.in.collector = collector(Step::Approach, 0, 0);
+    r.for_seconds(1); // heard, on its way to the rock
+    CHECK(r.goal.x == 4 && r.step() == 1);
+    r.collector_alive = false;
+    r.for_seconds(4.9); // silent, its last detour still there
+    CHECK(r.step() == 1);
+    r.for_seconds(0.2);
+    CHECK(r.step() == 2 && r.reason() == MissionReason::NoCollector);
+    CHECK(r.goal.x == 1 && r.goal.y == 1); // holds; the old trip is not followed
+    CHECK(r.mission.status(r.in.time).no_rock == 0 && r.mission.status(r.in.time).skipped == 1);
+}
+
 int main() {
     parse_ok();
+    pick_collector_gone();
+    drive_into_margin();
     pick_after_drive_holds();
     drive_and_return();
     drive_time_limit();
