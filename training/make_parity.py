@@ -25,8 +25,10 @@ def main():
         if k == 0:
             x, y = 7.95, -7.95  # at the map's corner: most of the patch is off it
         if k == 1:
-            x, y = -3.95, 2.46  # next to a rock of the demo's world
+            x, y = 4.0, 2.0  # 0.5 m from a rock of the demo's world (4.5, 2.0), 0.4 m high
         z, roll, pitch, yaw = rng.uniform(0.2, 1.5), *rng.uniform(-0.4, 0.4, 2), rng.uniform(-4, 4)
+        if k == 1:
+            yaw = 0.0  # facing it
         gyro = rng.uniform(-1, 1, 3)
         speed, turn = rng.uniform(-0.3, 0.8), rng.uniform(-3, 3)
         n = int(rng.integers(1, 7))

@@ -59,9 +59,16 @@ the planners; the policy decides how to drive to the next point over the ground 
 
 ### Exporting the world
 
-`sim3d --seed N --dump-model file.mjb` builds the world as today, fills the height field, writes
-it with `mj_saveModel` (binary, data included) and exits. It takes the same seeds, so a dumped
-model is the world `sim3d` would drive in. Python loads it with `mujoco.MjModel.from_binary_path`.
+`sim3d --seed N --dump-model <base>` builds the world as today and writes four files, then exits.
+It takes the same seeds, so a dumped model is the world `sim3d` would drive in:
+- `<base>.mjb`: the model with the height field filled (`mj_saveModel`); Python loads it with
+  `mujoco.MjModel.from_binary_path`.
+- `<base>.heights`: the true heights, as on `/elevation_true` (160 × 160 float32).
+- `<base>.cost`: the planners' costs on those heights, as on `/terrain` with `--source truth`
+  (uint8). Training paths keep to cells the planners allow: random paths over the ridge and
+  steep hillsides tipped today's own steering rule over in half the episodes.
+- `<base>.ctrl`: the controls `sim3d` starts with (float64), without which the arm would start
+  unstowed.
 
 ### The environment (`training/rover_env.py`)
 
@@ -112,8 +119,9 @@ to set up the environment, train and export.
 ### Keeping Python and C++ the same
 
 The observation and the network exist twice, so two tests guard them:
-- **Observation:** a small C++ program writes the observation for fixed states on a dumped seed;
-  a Python test builds the same states and compares within 1e-6.
+- **Observation:** `training/make_parity.py` saves fixed states on seed 0 with the observation
+  Python builds; `test_rl_parity` builds them in C++ and compares within 1e-5. (First written
+  the other way round; this way the check runs in CI, which has no Python.)
 - **Network:** a C++ test runs `policies/rough_ground.txt` on fixed inputs and compares with
   outputs Python saved at export.
 

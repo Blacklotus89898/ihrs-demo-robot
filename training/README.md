@@ -24,7 +24,8 @@ Tested with Python 3.14 on Linux.
   default; 1–50 are kept for the comparison), puts the rover on a flat free spot and gives it a
   path through cells the planners would allow. It ends at the path's end, at 30° of tilt or
   after 20 simulated seconds. Worlds are exported on first use to `training/worlds/` with
-  `sim3d --dump-model`.
+  `sim3d --dump-model`. Delete that folder after changing the terrain code (`src/terrain.hpp`,
+  `src/rover_model.hpp`): the worlds there are not exported again by themselves.
 
 ## Speed and baseline
 
