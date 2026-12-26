@@ -64,7 +64,7 @@ def load_generations(run, keep=KEEP):
                                     DummyVecEnv([lambda: RoverEnv(seeds=[1], randomize=False)]))
             export(PPO.load(d / "model.zip", device="cpu"), env, Path(tmp) / "p.txt")
             minutes = json.loads((d / "info.json").read_text())["minutes"]
-            gens.append(Generation(f"gen {int(d.name[4:])} ({minutes:g} min)",
+            gens.append(Generation(f"gen {int(d.name[4:])} ({minutes:.0f} min)",
                                    load_policy(Path(tmp) / "p.txt")))
     return gens
 
@@ -158,7 +158,8 @@ def draw(scene, race):
             g = _new_geom(scene)
             if g is not None:
                 mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_SPHERE, np.full(3, 0.001),
-                                    r.env.data.qpos[:3] + [0, 0, 0.6], np.eye(3).ravel(),
+                                    r.env.data.qpos[:3] + [0, 0, 0.6 + 0.15 * i],  # stacked
+                                    np.eye(3).ravel(),
                                     np.array([0, 0, 0, 0], np.float32))
                 g.label = r.generation.label
 
