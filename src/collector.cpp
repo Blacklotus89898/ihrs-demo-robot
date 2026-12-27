@@ -1,5 +1,6 @@
 // Collects rocks into the bin on the rover's deck: on /collect (a rock's id, or -1 for the
-// nearest), or by itself with --auto (the nearest rock near the route ahead). Drives there with
+// nearest), or by itself with --auto (the nearest rock near the route ahead). On /carry (rock,
+// x, y) it picks the rock the same way and sets it down at (x, y) instead. Drives there with
 // a /detour the planner follows, to a free place beside the rock by /terrain, then works the
 // arm through /arm_auto (the mux passes it on in arm auto mode). Publishes /collector (what it
 // is doing) and prints each step.
@@ -58,7 +59,9 @@ public:
                       },
                       ihrs::ipc::Start::Latest),
           collect_(node, "/collect", [this](const double& id) { in_->request = id; },
-                   ihrs::ipc::Start::Latest) {
+                   ihrs::ipc::Start::Latest),
+          carry_(node, "/carry", [this](const CarryRequest& c) { in_->carry = c; },
+                 ihrs::ipc::Start::Latest) {
         in_->automatic = automatic;
         // Where no path ends, by the planners' map; anywhere until the first map.
         in_->blocked = [this](double x, double y) {
@@ -69,8 +72,8 @@ public:
     void on_update(double) override {
         // Until the rover, its arm and the rocks are known, a /collect waits.
         if (!heard_pose_ || !heard_odom_ || !heard_arm_ || !heard_rocks_) {
-            if (in_->request && !said_waiting_) {
-                ihrs::core::log::info("waiting for%s%s%s%s before /collect",
+            if ((in_->request || in_->carry) && !said_waiting_) {
+                ihrs::core::log::info("waiting for%s%s%s%s before /collect or /carry",
                                       heard_pose_ ? "" : " /pose3d", heard_odom_ ? "" : " /odom",
                                       heard_arm_ ? "" : " /arm_state",
                                       heard_rocks_ ? "" : " /rocks");
@@ -81,6 +84,7 @@ public:
         }
         const CollectorOutput out = collector_.step(*in_);
         in_->request.reset();
+        in_->carry.reset();
         if (!out.say.empty()) {
             std::istringstream lines(out.say); // one log line each
             for (std::string line; std::getline(lines, line);) {
@@ -117,6 +121,7 @@ private:
     Input<Goal> goal_;
     Input<TerrainMap> terrain_in_;
     Input<double> collect_;
+    Input<CarryRequest> carry_;
 };
 
 int main(int argc, char** argv) {

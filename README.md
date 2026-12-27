@@ -134,7 +134,7 @@ scripts/get_mujoco.sh && cmake -B build && cmake --build build -j
 | `terrain_map --source truth\|sensors` | slopes and steps of the real or the seen heights (`/terrain`) |
 | `path_planner <algo> --3d`, `arbiter`, `controller --3d`, `planner --3d` | plan, choose and follow paths around the ridge |
 | `rock_detector --source truth\|sensors` | the loose rocks (`/rocks`) |
-| `collector [--auto]` | picks rocks up into the bin (`/collect`, `/collector`) |
+| `collector [--auto]` | picks rocks up into the bin, or carries one to a spot (`/collect`, `/carry`, `/collector`) |
 | `mux` | passes on the keyboard's or the automatic commands, for wheels and arm |
 | `viewer3d` (needs SDL2) | the real and the seen terrain, the paths and the decision |
 
@@ -271,7 +271,16 @@ collector's steps go on with their timing meanwhile, so a pickup the keyboard go
 usually ends in a retry. If `collector` stops mid-pickup, `planner` drops its detour after 2
 simulated seconds without one and goes back to the route.
 
-`/collector` says what it is doing (step, target, try, collected, given up), and each step is
+**Carrying a rock to a spot.** `ihrs topic pub /carry 3 2 0 --as f64x3 --segment
+/robot_carry --count 1` (rock, then x y; rock `-1` for the nearest) picks the rock the same
+way, then holds it over the bin and drives to stand 0.5 m short of (2, 0), lined up as on a
+rock. It swings the rock over the deck, lowers it to 2 cm above the height it lay at, opens and
+folds the arm. A slip on the way (the grip lost for 0.5 s) or a spot it cannot get to gives the
+carry up without a retry: the rock is most likely in the bin. A spot the planners' map blocks,
+or less than 1.2 m inside the map's edge, is refused before the pickup. A rock set down is not
+picked again by `/collect -1` or `--auto`.
+
+`/collector` says what it is doing (step, target, try, collected, given up, placed), and each step is
 logged (`[collector] 05:34:29.530 info  lifting rock 3 (try 2)`). A `/collect` sent before the collector has heard
 the rover, its arm and the rocks waits for them; `/collect -1` skips the rocks it has already
 collected. With rocks from the truth it collects all six in about 4 minutes. From the lidar, in
