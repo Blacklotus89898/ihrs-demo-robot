@@ -106,6 +106,7 @@ if(TARGET sim3d)
            COMMAND ${PROJECT_SOURCE_DIR}/tests/arm_teleop.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME drive3d COMMAND ${PROJECT_SOURCE_DIR}/tests/drive3d.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME mission COMMAND ${PROJECT_SOURCE_DIR}/tests/mission.sh $<TARGET_FILE_DIR:sim3d>)
+  add_test(NAME carry COMMAND ${PROJECT_SOURCE_DIR}/tests/carry.sh $<TARGET_FILE_DIR:sim3d>)
   add_test(NAME scenario COMMAND ${PROJECT_SOURCE_DIR}/tests/scenario.sh $<TARGET_FILE_DIR:sim3d>)
   set_tests_properties(scenario PROPERTIES RUN_SERIAL TRUE) # a whole stack, twice
   # It checks rates per real second, which other tests running alongside would lower.

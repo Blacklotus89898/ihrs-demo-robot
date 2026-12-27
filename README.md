@@ -301,6 +301,7 @@ A mission is a text file of steps, one per line (`#` starts a comment):
 ```
 drive_to 6 0      # to (6, 0), within 0.25 m
 pick nearest      # the collector puts the nearest rock in the bin (or: pick 3, by its id)
+carry 4 to 0 2    # the collector sets rock 4 down at (0, 2) (or: carry nearest to 0 2)
 drive_to 6 5
 wait 2            # seconds, holding still
 return            # back to where the mission started
@@ -326,7 +327,15 @@ mux. When something goes wrong:
 - tilted 30 degrees or more for 5 s: the mission fails, "tipping, needs help";
 - a target inside a rock's margin: done beside the rock, where the planners aim, as on the
   route;
-- a drive not done in 30 s plus 10 s per metre, or a pickup in 120 s: the mission fails.
+- a drive not done in 30 s plus 10 s per metre, a pickup in 120 s, or a carry in 120 s plus
+  10 s per metre to its spot: the mission fails.
+
+A carry is done when the collector says one more rock is set down (see Carrying a rock to a
+spot); a carry it gives up on, or a spot it refuses, is skipped like a pickup. Pick spots off
+the planners' blocked cells: on the demo's world the ground past x = 2 climbs too steeply, and
+each rock set down blocks about 0.6 m around it. `missions/gather.mission` carries two rocks to
+(-0.5, -2.5) and (0.5, 2) and comes back; `tests/carry.sh` runs it with the truth (done in
+about 110 simulated s).
 
 Waits and time limits count only running time, not paused. When the mission ends `mission`
 stays and holds the rover there; Ctrl+C ends it all. `tests/mission.sh` runs the tour (done in

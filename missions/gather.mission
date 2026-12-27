@@ -1,0 +1,7 @@
+# Two rocks carried to drop spots on open ground near the start, then back. Each spot must be
+# off the planners' blocked cells: past x = 2 the ground climbs too steeply, and a rock set
+# down blocks about 0.6 m around it, so the spots are well apart.
+wait 3                    # the lidar sees the rocks first: 'nearest' needs one known
+carry nearest to -0.5 -2.5
+carry nearest to 0.5 2
+return

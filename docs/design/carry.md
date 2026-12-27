@@ -1,6 +1,6 @@
 # Carry: the arm sets a rock down where it is told
 
-Status: designed (2026-12-27). Follows [missions](missions.md), whose non-goals named
+Status: built (2026-12-27); see Result. Follows [missions](missions.md), whose non-goals named
 `place x y z` as new arm work.
 
 ## Why
@@ -15,6 +15,33 @@ drop zone, a cairn) needs the rover to carry one and put it down on the ground a
 - A mission step `carry nearest to x y` or `carry <id> to x y`, done when the rock is set down.
 - The rock ends within 0.3 m of (x, y), on the ground, not in the bin.
 - `/collector` counts rocks set down (`placed`, in place of `pad`).
+
+## Result
+
+- `test_collect_sim`: three rock sizes (6, 8 and 12 cm) carried in MuJoCo end 1.6 to 3.2 cm
+  from the spot, on the ground, none in the bin.
+- `tests/carry.sh` (demo world, truth): `missions/gather.mission` sets both rocks down and is
+  done in about 110 simulated s.
+- Sweep, seeds 1 to 20, x4, `missions/gather.mission` (wait 3, two carries, return):
+
+  | map | both rocks set down | done with a step skipped | failed (time limit) | tipped |
+  |---|---|---|---|---|
+  | truth | 12 | 4 | 3 | 1 |
+  | sensors | 3 | 10 | 6 | 1 |
+
+  The failures seen are in the pickup, not the carry: the rover backs off a rock again and again
+  without lining up (seed 6, truth), or the lidar's places for a rock jump (seed 5, sensors).
+  The mission's limit for a carry (120 s plus 10 s per metre) runs out while the collector is
+  still on its retries (3 tries of up to 60 s each), so the mission fails instead of skipping
+  the step; a pick has the same mismatch.
+
+Lessons:
+
+- The spots matter: one in a slope's or a rock's margin is refused, and on drawn worlds fixed
+  spots often are (the skipped steps above). The first spots tried, (2, ±0.8) on the demo
+  world, were both in the margin of the slope past x = 2.
+- `nearest` at the very start of a mission finds no rock with the lidar, which has seen none
+  yet: `gather.mission` waits 3 s first.
 
 ## Non-goals
 
