@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-enum class StepKind { DriveTo, Pick, Wait, Return };
+enum class StepKind { DriveTo, Pick, Wait, Return, Carry };
 
 /// The word for a step in a mission file.
 inline const char* step_text(StepKind k) {
@@ -25,6 +25,7 @@ inline const char* step_text(StepKind k) {
     case StepKind::Pick: return "pick";
     case StepKind::Wait: return "wait";
     case StepKind::Return: return "return";
+    case StepKind::Carry: return "carry";
     }
     return "?";
 }
@@ -32,8 +33,8 @@ inline const char* step_text(StepKind k) {
 /// One line of a mission file.
 struct MissionStep {
     StepKind kind{StepKind::Wait};
-    double x = 0, y = 0; // drive_to
-    int rock = -1;       // pick: a rock's id, -1 the nearest
+    double x = 0, y = 0; // drive_to; carry: the spot
+    int rock = -1;       // pick, carry: a rock's id, -1 the nearest
     double seconds = 0;  // wait
     int line = 0;        // in the file, from 1
 };
@@ -100,6 +101,21 @@ parse_mission(const std::string& text, const std::string& name, std::string& err
                 return fail("pick needs 'nearest' or a rock id");
             }
             wanted = 2;
+        } else if (word == "carry") {
+            s.kind = StepKind::Carry;
+            const auto id = words.size() > 1 ? number(words[1]) : std::nullopt;
+            const auto x = words.size() > 3 ? number(words[3]) : std::nullopt;
+            const auto y = words.size() > 4 ? number(words[4]) : std::nullopt;
+            const bool rock_ok = words.size() > 1 && (words[1] == "nearest" ||
+                                                      (id && *id >= 0 && *id == std::floor(*id) &&
+                                                       *id < 1e6));
+            if (!rock_ok || words.size() < 5 || words[2] != "to" || !x || !y) {
+                return fail("carry needs 'nearest' or a rock id, then 'to x y'");
+            }
+            s.rock = words[1] == "nearest" ? -1 : static_cast<int>(*id);
+            s.x = *x;
+            s.y = *y;
+            wanted = 5;
         } else if (word == "wait") {
             s.kind = StepKind::Wait;
             const auto t = words.size() > 1 ? number(words[1]) : std::nullopt;
@@ -141,6 +157,7 @@ struct MissionInput {
 struct MissionOutput {
     std::optional<Goal> goal;      // when it changes
     std::optional<double> collect; // ask the collector: -1 the nearest rock, else its id
+    std::optional<CarryRequest> carry; // ask the collector to carry a rock to a spot
     std::string say;               // a line to print, empty if nothing happened
 };
 
@@ -224,6 +241,15 @@ private:
         case StepKind::Return:
             std::snprintf(text, sizeof text, "step %d/%d: return", n, all);
             break;
+        case StepKind::Carry:
+            if (s.rock < 0) {
+                std::snprintf(text, sizeof text, "step %d/%d: carry nearest to %.2f %.2f", n, all,
+                              s.x, s.y);
+            } else {
+                std::snprintf(text, sizeof text, "step %d/%d: carry %d to %.2f %.2f", n, all,
+                              s.rock, s.x, s.y);
+            }
+            break;
         }
         return text;
     }
@@ -239,6 +265,11 @@ private:
     }
 
     void hold() { send(in_->odom.x, in_->odom.y, state_ == MissionState::Done ? 1 : 0); }
+
+    /// A pick or a carry: the collector does the work.
+    [[nodiscard]] bool uses_collector() const {
+        return current().kind == StepKind::Pick || current().kind == StepKind::Carry;
+    }
 
     /// Where the current step drives to, if it drives.
     [[nodiscard]] std::optional<std::pair<double, double>> target() const {
@@ -266,11 +297,17 @@ private:
         from_ = {in_->odom.x, in_->odom.y};
         goal_.reset(); // each step aims anew: a pick or wait holds here, not at the last target
         say(step_label());
-        if (current().kind == StepKind::Pick) {
+        if (uses_collector()) {
             const CollectorState c = in_->collector.value_or(CollectorState{});
             collected_ = c.collected;
+            placed_ = c.placed;
             failed_ = c.failed;
-            out_->collect = current().rock;
+            if (current().kind == StepKind::Pick) {
+                out_->collect = current().rock;
+            } else {
+                out_->carry = CarryRequest{static_cast<double>(current().rock), current().x,
+                                           current().y};
+            }
         }
         aim();
     }
@@ -279,7 +316,7 @@ private:
     void aim() {
         if (const auto t = target()) {
             send(t->first, t->second);
-        } else if (current().kind == StepKind::Pick && in_->detour && in_->detour->active != 0) {
+        } else if (uses_collector() && in_->detour && in_->detour->active != 0) {
             const Goal g = detour_goal(*in_->detour, 0);
             if (!goal_ || goal_->waypoint != g.waypoint || goal_->x != g.x || goal_->y != g.y) {
                 goal_ = g;
@@ -358,13 +395,13 @@ private:
             }
             return;
         }
-        // pick
+        // pick, carry
         if (in_->collector && in_->time - in_->collector->time > kNoCollector) {
             skip(MissionReason::NoCollector, "the collector stopped"); // its trip with it
             return;
         }
         const CollectorState c = in_->collector.value_or(CollectorState{});
-        if (c.collected > collected_) {
+        if (s.kind == StepKind::Pick ? c.collected > collected_ : c.placed > placed_) {
             begin(index_ + 1);
             return;
         }
@@ -373,9 +410,14 @@ private:
             return;
         }
         idle_for_ = c.state == static_cast<int>(Step::Idle) ? idle_for_ + dt_ : 0;
+        // A carry also drives the rock to its spot: 10 s more per metre from where it began.
+        const double limit =
+            kPickLimit + (s.kind == StepKind::Carry
+                              ? kDrivePerMetre * std::hypot(s.x - from_.first, s.y - from_.second)
+                              : 0);
         if (idle_for_ >= kNoRock) {
             skip(MissionReason::NoRock, "no rock");
-        } else if (elapsed_ > kPickLimit) {
+        } else if (elapsed_ > limit) {
             fail(MissionReason::TimeLimit, "time limit");
         } else {
             aim();
@@ -392,7 +434,7 @@ private:
     double dt_ = 0; // since the last update
     double elapsed_ = 0;  // running time in this step
     double idle_for_ = 0; // running time the collector has been idle in a pick
-    int collected_ = 0, failed_ = 0;
+    int collected_ = 0, placed_ = 0, failed_ = 0;
     int skipped_ = 0;
     int no_rock_ = 0;
     std::optional<double> tilted_since_;

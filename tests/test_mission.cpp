@@ -64,6 +64,9 @@ struct Run {
         if (out.collect) {
             collects.push_back(*out.collect);
         }
+        if (out.carry) {
+            carries.push_back(*out.carry);
+        }
         return out;
     }
     void for_seconds(double s) {
@@ -86,6 +89,7 @@ struct Run {
     MissionInput in{};
     Goal goal{};
     std::vector<double> collects;
+    std::vector<CarryRequest> carries;
     bool collector_alive = true;
 };
 
@@ -95,6 +99,63 @@ static CollectorState collector(Step step, int collected, int failed) {
     c.collected = collected;
     c.failed = failed;
     return c;
+}
+
+static void parse_carry() {
+    std::string error;
+    const auto steps = parse_mission("carry nearest to 2 0\ncarry 3 to -1.5 4\n", "m", error);
+    CHECK(steps && steps->size() == 2);
+    const auto& s = *steps;
+    CHECK(s[0].kind == StepKind::Carry && s[0].rock == -1 && s[0].x == 2 && s[0].y == 0);
+    CHECK(s[1].kind == StepKind::Carry && s[1].rock == 3 && s[1].x == -1.5 && s[1].y == 4);
+    CHECK(std::string(step_text(StepKind::Carry)) == "carry");
+}
+
+static CollectorState placed(Step step, int placed_count, int failed) {
+    CollectorState c = collector(step, 0, failed);
+    c.placed = placed_count;
+    return c;
+}
+
+/// A carry asks the collector once, follows its trip, and is done when one more is placed.
+static void carry_done() {
+    Run r("carry nearest to 2 0\nwait 1\n");
+    r.in.collector = placed(Step::Idle, 1, 0);
+    r.tick();
+    CHECK(r.carries.size() == 1 && r.carries[0].rock == -1);
+    CHECK(r.carries[0].x == 2 && r.carries[0].y == 0 && r.collects.empty());
+    r.in.collector = placed(Step::Carry, 1, 0);
+    r.in.detour = Detour{1.5, 0, 9, 1};
+    r.tick();
+    CHECK(r.goal.waypoint == kDetourWaypoint + 9 && r.step() == 1);
+    r.in.collector = placed(Step::Stow, 1, 0);
+    r.tick();
+    CHECK(r.step() == 1); // not yet: still 1 placed
+    r.in.collector = placed(Step::Idle, 2, 0);
+    r.in.detour = Detour{1.5, 0, 9, 0};
+    r.tick();
+    CHECK(r.step() == 2 && r.carries.size() == 1);
+}
+
+static void carry_failed() {
+    Run r("carry 4 to 2 0\nwait 1\n");
+    r.in.collector = placed(Step::Approach, 0, 0);
+    r.tick();
+    r.in.collector = placed(Step::Idle, 0, 1); // dropped on the way: skip, go on
+    r.tick();
+    CHECK(r.step() == 2 && r.reason() == MissionReason::PickFailed);
+    CHECK(r.mission.status(r.in.time).skipped == 1 && r.state() == MissionState::Running);
+}
+
+/// 120 s plus 10 s per metre from where the step began to the spot (5 m: 170 s).
+static void carry_time_limit() {
+    Run r("carry nearest to 3 4\n");
+    r.in.collector = placed(Step::Carry, 0, 0);
+    r.tick();
+    r.for_seconds(169);
+    CHECK(r.state() == MissionState::Running);
+    r.for_seconds(1.1);
+    CHECK(r.state() == MissionState::Failed && r.reason() == MissionReason::TimeLimit);
 }
 
 static void drive_and_return() {
@@ -252,6 +313,10 @@ static void pick_collector_gone() {
 
 int main() {
     parse_ok();
+    parse_carry();
+    carry_done();
+    carry_failed();
+    carry_time_limit();
     pick_collector_gone();
     drive_into_margin();
     pick_after_drive_holds();
@@ -273,5 +338,11 @@ int main() {
     parse_fails("return now\n", "m:1: too many words");
     parse_fails("drive_to 1 2 3\n", "m:1: too many words");
     parse_fails("# nothing\n\n", "m: no steps");
+    const std::string carry_needs = "m:1: carry needs 'nearest' or a rock id, then 'to x y'";
+    parse_fails("carry\n", carry_needs);
+    parse_fails("carry nearest 2 0\n", carry_needs);
+    parse_fails("carry nearest to 2\n", carry_needs);
+    parse_fails("carry -1 to 2 0\n", carry_needs);
+    parse_fails("carry 1 to 2 0 9\n", "m:1: too many words");
     std::printf("mission ok\n");
 }
