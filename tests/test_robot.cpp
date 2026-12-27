@@ -1403,6 +1403,19 @@ int main() {
         far.step(tick(in, 30));
         CHECK(is(far, Step::Lower));
 
+        // carry_far: 60 s plus 10 s per metre to get to the spot (15 m: 210 s), not the
+        // pickup's 60 s.
+        Collector distant;
+        in = fresh();
+        in.odom.x = in.pose.x = 0;
+        pick_up(distant, in, 15, 0);
+        in.odom.speed = 0.3;
+        in.odom.x = in.pose.x = 5;
+        distant.step(tick(in, 17.1 + 100));
+        CHECK(is(distant, Step::Carry));
+        out = distant.step(tick(in, 17.1 + 211));
+        CHECK(is(distant, Step::Idle) && out.say.find("could not get there") != std::string::npos);
+
         // carry_slip: the grip lost on the way for 0.5 s: given up, not tried again.
         Collector slip;
         in = fresh();

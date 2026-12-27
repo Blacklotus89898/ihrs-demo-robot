@@ -276,7 +276,8 @@ simulated seconds without one and goes back to the route.
 way, then holds it over the bin and drives to stand 0.5 m short of (2, 0), lined up as on a
 rock. It swings the rock over the deck, lowers it to 2 cm above the height it lay at, opens and
 folds the arm. A slip on the way (the grip lost for 0.5 s) or a spot it cannot get to gives the
-carry up without a retry: the rock is most likely in the bin. A spot the planners' map blocks,
+carry up without a retry: the rock is most likely in the bin. Getting there may take 60 s plus
+10 s per metre. A spot the planners' map blocks,
 or less than 1.2 m inside the map's edge, is refused before the pickup. A rock set down is not
 picked again by `/collect -1` or `--auto`.
 

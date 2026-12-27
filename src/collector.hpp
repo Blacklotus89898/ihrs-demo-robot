@@ -188,6 +188,7 @@ public:
     static constexpr double kAimBeyond = 0.02;
     static constexpr double kPlaceAbove = 0.02; // m over where it lay: set down, then let go
     static constexpr double kSlipTime = 0.5;    // s with the grip lost on the way: dropped
+    static constexpr double kCarryPerMetre = 10; // s more than kApproachTime, per m to the spot
 
     CollectorOutput step(const CollectorInput& in) {
         out_ = {};
@@ -447,6 +448,7 @@ private:
                 refresh_place(in);
             }
             const auto p = at();
+            const double limit = carrying_ ? time_limit_ : kApproachTime;
             const bool there =
                 std::hypot(detour_.x - in.odom.x, detour_.y - in.odom.y) < kHoldDistance;
             const double to_rock = std::hypot(p[0] - in.odom.x, p[1] - in.odom.y);
@@ -459,7 +461,7 @@ private:
                     lead_in_ = false;
                     detour_to(kStandOff);
                     since_ = in.time;
-                } else if (in_step > kApproachTime) {
+                } else if (in_step > limit) {
                     fail(in, "could not get there");
                 }
                 break;
@@ -468,7 +470,7 @@ private:
                 if ((std::abs(bearing) <= kAhead && to_rock <= kFar) || there) {
                     turning_ = false;
                     hold_here(in);
-                } else if (in_step > kApproachTime) {
+                } else if (in_step > limit) {
                     fail(in, "could not line up with it");
                 }
                 break;
@@ -476,7 +478,7 @@ private:
             if (!there) {
                 if (in_reach) {
                     hold_here(in); // the path follower circles more than it stops
-                } else if (in_step > kApproachTime) {
+                } else if (in_step > limit) {
                     fail(in, "could not get there");
                 }
                 break;
@@ -505,7 +507,7 @@ private:
                 }
                 ++turns_;
                 lead_in_ = true;
-                since_ = in.time; // a fresh 60 s to get there
+                since_ = in.time; // a fresh time limit to get there
                 detour_to(kLeadIn);
                 say(carrying_ ? std::string("backing off from the spot")
                               : "backing off from rock " + std::to_string(target_));
@@ -596,6 +598,9 @@ private:
                 }
                 if (in_step >= 6) {
                     carrying_ = true;
+                    time_limit_ = kApproachTime +
+                                  kCarryPerMetre * std::hypot((*spot_)[0] - in.odom.x,
+                                                              (*spot_)[1] - in.odom.y);
                     if (!come_in(in)) {
                         fail(in, "no free place to stand by the spot");
                     }
@@ -688,6 +693,7 @@ private:
     std::optional<std::array<double, 2>> spot_; // a /carry's spot, world
     bool carrying_ = false;          // the rock held, on the way to spot_
     double held_z_ = 0;              // the rock's centre in the rover frame when gripped
+    double time_limit_ = 0;          // s to get to the spot while carrying
     std::optional<double> slip_since_;
     bool lead_in_ = false;          // driving to kLeadIn, before kStandOff
     int turns_ = 0;                 // turns to face the rock, this try
