@@ -1,7 +1,8 @@
 // Works through a mission file (src/mission.hpp, docs/design/missions.md) in place of
-// `planner --3d`: publishes /goal, asks the collector for rocks with /collect and follows its
-// /detour, 20 times per second. Prints each step; status on /mission_status. Pause, resume and
-// abort with /mission_cmd 1, 2 or 3. When the mission ends it stays and holds the rover there.
+// `planner --3d`: publishes /goal, asks the collector for rocks with /collect (or /carry) and
+// follows its /detour, 20 times per second. Prints each step; status on /mission_status.
+// Pause, resume and abort with /mission_cmd 1, 2 or 3. When the mission ends it stays and
+// holds the rover there.
 // Usage: mission <file>
 #include <ihrs/core/log.hpp>
 #include "link.hpp"
@@ -18,6 +19,7 @@ class MissionNode : public ihrs::core::Node {
 public:
     MissionNode(ihrs::core::NodeHandle node, std::vector<MissionStep> steps)
         : mission_(std::move(steps)), goal_(node, "/goal"), collect_(node, "/collect"),
+          carry_(node, "/carry"),
           status_(node, "/mission_status"),
           odom_(node, "/odom",
                 [this](const Odom& o) {
@@ -54,6 +56,9 @@ public:
         if (out.goal) {
             goal_.publish(*out.goal);
         }
+        if (out.carry) {
+            carry_.publish(*out.carry);
+        }
         if (out.collect) {
             collect_.publish(*out.collect);
         }
@@ -66,6 +71,7 @@ private:
     bool heard_odom_ = false;
     Output<Goal> goal_;
     Output<double> collect_;
+    Output<CarryRequest> carry_;
     Output<MissionStatus> status_;
     Input<Odom> odom_;
     Input<Pose3d> pose_;
