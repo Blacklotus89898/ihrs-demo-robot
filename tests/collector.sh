@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The collector's wiring, without driving: /collect 0 asks the planner for a detour 0.5 m short
 # of rock 0, which becomes /goal; /collector says it is driving there. /collect 7 (no such
-# rock) is refused with a line, and so is a /collect while busy. All programs exit cleanly and leave no segments behind.
+# rock) is refused with a line, and so is a /collect while busy. /carry 0 -3 0 starts the same
+# way, and a /carry while busy is refused. All programs exit cleanly and leave no segments behind.
 # Usage: collector.sh <folder with the programs>
 set -euo pipefail
 bin="$1"
@@ -56,6 +57,24 @@ wait "$collector_pid" || { echo "collector exit $?"; exit 1; }
 sleep 3
 grep -q "back on the route" "$logs/planner.log" || { echo "the detour outlived the collector"; exit 1; }
 unset 'pids[-1]'
+
+# /carry (rock, x, y) in a new collector: the same detour to rock 0 first, and while busy,
+# another /carry is refused.
+start collector
+sleep 2
+"$ihrs" topic pub "$(seg /carry)" 0 -3 0 --as f64x3 --count 1 >/dev/null
+sleep 0.5
+read -r _ state target _ <<<"$("$ihrs" topic echo "$(seg /collector)" --as f64,i32x6 --count 1 | tail -1)"
+echo "collector after /carry: state $state target $target"
+[ "$state" == 1 ] && [ "$target" == 0 ] || { echo "/carry did not start on rock 0"; exit 1; }
+read -r dx dy _ active <<<"$("$ihrs" topic echo "$(seg /detour)" --as f64x2,i32x2 --count 1 | tail -1)"
+awk -v x="$dx" -v y="$dy" -v a="$active" \
+  'BEGIN { exit !(a == 1 && (x - 0.488)^2 + (y + 0.610)^2 < 0.05^2) }' ||
+  { echo "wrong detour for /carry: ($dx, $dy)"; exit 1; }
+"$ihrs" topic pub "$(seg /carry)" 0 1 1 --as f64x3 --count 1 >/dev/null
+sleep 0.5
+grep -q "busy with rock 0, /carry ignored" "$logs/collector.log" ||
+  { echo "/carry while busy not refused"; exit 1; }
 
 kill -INT "${pids[@]}"
 for p in "${pids[@]}"; do wait "$p" || { echo "exit $? from pid $p"; exit 1; }; done

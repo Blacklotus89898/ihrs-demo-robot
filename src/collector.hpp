@@ -3,7 +3,8 @@
 // The pickup of one rock, as a pure function: state and inputs in, next state and commands
 // out, without messaging. Drive to a point 0.5 m short of the rock (a detour), reach over it,
 // go down, grip, lift and check, swing over the deck to the bin, drop it, fold the arm.
-// Each arm step waits a fixed simulated time, as in test_arm_sim.
+// Each arm step waits a fixed simulated time, as in test_arm_sim. A /carry picks the rock the
+// same way, then holds it over the bin, drives to a spot and sets it down there.
 
 #include "arm.hpp"
 #include "messages.hpp"
@@ -19,7 +20,22 @@
 #include <set>
 #include <string>
 
-enum class Step { Idle, Approach, Above, Down, Squeeze, Lift, Deck, OverBin, Release, Stow };
+// New steps go last: their numbers are on /collector.
+enum class Step {
+    Idle,
+    Approach,
+    Above,
+    Down,
+    Squeeze,
+    Lift,
+    Deck,
+    OverBin,
+    Release,
+    Stow,
+    Carry,
+    Lower,
+    Open
+};
 
 /// A short name for each step, for the viewer.
 inline const char* step_name(Step s) {
@@ -34,6 +50,9 @@ inline const char* step_name(Step s) {
     case Step::OverBin: return "over bin";
     case Step::Release: return "release";
     case Step::Stow: return "stow";
+    case Step::Carry: return "carry";
+    case Step::Lower: return "lower";
+    case Step::Open: return "open";
     }
     return "?";
 }
@@ -51,7 +70,7 @@ inline std::string collector_line(const std::optional<CollectorState>& s) {
         line += " ROCK " + std::to_string(s->target) + "  TRY " + std::to_string(s->tries);
     }
     return line + "  IN BIN " + std::to_string(s->collected) + "  GAVE UP " +
-           std::to_string(s->failed);
+           std::to_string(s->failed) + "  PLACED " + std::to_string(s->placed);
 }
 
 /// What the collector is doing at each step, in plain words, about rock `id`.
@@ -68,6 +87,9 @@ inline std::string step_line(Step s, int id) {
     case Step::OverBin: return "holding " + rock + " over the bin";
     case Step::Release: return "dropping " + rock + " in the bin";
     case Step::Stow: return "folding the arm";
+    case Step::Carry: return "carrying " + rock;
+    case Step::Lower: return "setting " + rock + " down";
+    case Step::Open: return "letting go of " + rock;
     }
     return "?";
 }
@@ -127,6 +149,7 @@ struct CollectorInput {
     Rocks rocks;
     std::optional<Goal> route_goal;   // where the route goes next (for --auto)
     std::optional<double> request;    // a /collect that came in: -1 nearest, else an id
+    std::optional<CarryRequest> carry; // a /carry that came in
     bool automatic = false;           // --auto
     std::function<bool(double, double)> blocked; // the planners' map: no path ends there
     std::optional<std::array<double, 4>> area;   // the map: min x, min y, max x, max y
@@ -163,21 +186,31 @@ public:
     // m beyond the place, away from the rover: fingers 1 cm or more short of the centre push
     // the rock away, 4.5 cm past it still grip, and the lidar's place leans 3 cm towards it.
     static constexpr double kAimBeyond = 0.02;
+    static constexpr double kPlaceAbove = 0.02; // m over where it lay: set down, then let go
+    static constexpr double kSlipTime = 0.5;    // s with the grip lost on the way: dropped
+    static constexpr double kCarryPerMetre = 10; // s more than kApproachTime, per m to the spot
 
     CollectorOutput step(const CollectorInput& in) {
         out_ = {};
-        if (in.request) {
+        if (in.carry) {
+            char spot[64];
+            std::snprintf(spot, sizeof spot, "(%.2f, %.2f)", in.carry->x, in.carry->y);
+            if (step_ != Step::Idle) {
+                say("busy with rock " + std::to_string(target_) + ", /carry ignored");
+            } else if (!free_at(in, in.carry->x, in.carry->y)) {
+                say(std::string("no free place to set it down at ") + spot);
+            } else {
+                spot_ = {in.carry->x, in.carry->y};
+                request(in, in.carry->rock);
+                if (step_ == Step::Idle) {
+                    spot_.reset();
+                }
+            }
+        } else if (in.request) {
             if (step_ != Step::Idle) {
                 say("busy with rock " + std::to_string(target_) + ", /collect ignored");
             } else {
-                const int k =
-                    pick_rock(in.rocks, in.odom.x, in.odom.y, *in.request, collected_ids_);
-                if (k < 0) {
-                    say(*in.request >= 0 ? "no rock " + std::to_string(std::lround(*in.request))
-                                         : std::string("no rocks known"));
-                } else {
-                    start(in, k);
-                }
+                request(in, *in.request);
             }
         } else if (step_ == Step::Idle && in.automatic && in.route_goal) {
             const int k = auto_rock(in);
@@ -195,11 +228,38 @@ public:
     }
 
     [[nodiscard]] CollectorState state(double time) const {
-        return {time,  static_cast<std::int32_t>(step_), step_ == Step::Idle ? -1 : target_,
-                tries_, collected_, failed_, 0};
+        return {time,    static_cast<std::int32_t>(step_), step_ == Step::Idle ? -1 : target_,
+                tries_,  collected_,
+                failed_, placed_};
     }
 
 private:
+    /// Starts on the rock asked for (-1 the nearest not yet collected or set down), or says
+    /// why not.
+    void request(const CollectorInput& in, double rock) {
+        const int k = pick_rock(in.rocks, in.odom.x, in.odom.y, rock, collected_ids_);
+        if (k < 0) {
+            say(rock >= 0 ? "no rock " + std::to_string(std::lround(rock))
+                          : std::string("no rocks known"));
+        } else {
+            start(in, k);
+        }
+    }
+
+    /// The point the rover works at: the rock, or while carrying, the spot to set it down.
+    [[nodiscard]] std::array<double, 3> at() const {
+        return carrying_ ? std::array<double, 3>{(*spot_)[0], (*spot_)[1], place_[2]} : place_;
+    }
+
+    /// Free to stand at: kEdgeMargin inside the map's edge, and not blocked on its map.
+    static bool free_at(const CollectorInput& in, double x, double y) {
+        if (in.area && (x < (*in.area)[0] + kEdgeMargin || y < (*in.area)[1] + kEdgeMargin ||
+                        x > (*in.area)[2] - kEdgeMargin || y > (*in.area)[3] - kEdgeMargin)) {
+            return false; // past the edge the ground ends
+        }
+        return !in.blocked || !in.blocked(x, y);
+    }
+
     void say(const std::string& line) {
         out_.say += (out_.say.empty() ? "" : "\n") + line;
     }
@@ -237,12 +297,17 @@ private:
             gave_up_[target_] += 2; // --auto leaves it alone
             return;
         }
-        // Already close and not facing it: come in straight from kLeadIn.
-        const double dx = place_[0] - in.odom.x;
-        const double dy = place_[1] - in.odom.y;
+        come_in(in);
+    }
+
+    /// Drives to at(); if already close and not facing it, in straight from kLeadIn.
+    bool come_in(const CollectorInput& in) {
+        const auto p = at();
+        const double dx = p[0] - in.odom.x;
+        const double dy = p[1] - in.odom.y;
         const double bearing =
             std::remainder(std::atan2(dy, dx) - in.odom.theta, 2 * std::numbers::pi);
-        approach(in, std::hypot(dx, dy) < kLeadIn - 0.1 && std::abs(bearing) > kAhead);
+        return approach(in, std::hypot(dx, dy) < kLeadIn - 0.1 && std::abs(bearing) > kAhead);
     }
 
     /// The target's place from /rocks, if it is still there; else the last one.
@@ -268,7 +333,13 @@ private:
         turning_ = false;
         detour_to(lead_in ? kLeadIn : kStandOff);
         tilted_since_.reset();
-        go(Step::Approach, in.time);
+        if (carrying_) {
+            char spot[64];
+            std::snprintf(spot, sizeof spot, " to (%.2f, %.2f)", (*spot_)[0], (*spot_)[1]);
+            go(Step::Carry, in.time, spot);
+        } else {
+            go(Step::Approach, in.time);
+        }
         return true;
     }
 
@@ -276,18 +347,13 @@ private:
     /// stand-off point (and with `lead_in` the lead-in one) free and kEdgeMargin inside its
     /// edge, else the nearest such one, in 15 degree steps; none if all are blocked.
     std::optional<std::array<double, 2>> side(const CollectorInput& in, bool lead_in) const {
-        double towards = std::atan2(in.odom.y - place_[1], in.odom.x - place_[0]);
-        if (std::hypot(in.odom.x - place_[0], in.odom.y - place_[1]) < 1e-6) {
+        const auto p = at();
+        double towards = std::atan2(in.odom.y - p[1], in.odom.x - p[0]);
+        if (std::hypot(in.odom.x - p[0], in.odom.y - p[1]) < 1e-6) {
             towards = in.odom.theta + std::numbers::pi; // on top of it: the way it came
         }
         const auto free = [&](double c, double s, double distance) {
-            const double x = place_[0] + distance * c;
-            const double y = place_[1] + distance * s;
-            if (in.area && (x < (*in.area)[0] + kEdgeMargin || y < (*in.area)[1] + kEdgeMargin ||
-                            x > (*in.area)[2] - kEdgeMargin || y > (*in.area)[3] - kEdgeMargin)) {
-                return false; // past the edge the ground ends
-            }
-            return !in.blocked || !in.blocked(x, y);
+            return free_at(in, p[0] + distance * c, p[1] + distance * s);
         };
         for (int k = 0; k <= 12; ++k) {
             for (const int sign : {1, -1}) {
@@ -308,10 +374,10 @@ private:
         out_.detour = detour_;
     }
 
-    /// A detour to the point `distance` from the rock, on the chosen side.
+    /// A detour to the point `distance` from at(), on the chosen side.
     void detour_to(double distance) {
-        detour_ = {place_[0] + distance * side_[0], place_[1] + distance * side_[1],
-                   ++detours_, 1};
+        const auto p = at();
+        detour_ = {p[0] + distance * side_[0], p[1] + distance * side_[1], ++detours_, 1};
         out_.detour = detour_;
     }
 
@@ -334,6 +400,13 @@ private:
     }
 
     void fail(const CollectorInput& in, std::string why) {
+        if (carrying_) { // the rock is held: no retry; the arm opens over the bin as it folds
+            say("gave up carrying rock " + std::to_string(target_) + ": " + why);
+            ++failed_;
+            ++gave_up_[target_];
+            finish();
+            return;
+        }
         if (tries_ < kMaxTries) {
             say("rock " + std::to_string(target_) + ": " + why + ", trying again");
             ++tries_;
@@ -350,6 +423,9 @@ private:
     }
 
     void finish() {
+        carrying_ = false;
+        spot_.reset();
+        slip_since_.reset();
         command_ = arm_stow();
         out_.arm = command_;
         detour_.active = 0;
@@ -362,21 +438,30 @@ private:
         switch (step_) {
         case Step::Idle:
             break;
-        case Step::Approach: {
-            refresh_place(in);
+        case Step::Approach:
+        case Step::Carry: { // to the rock, or holding it, to the spot (at())
+            if (carrying_) {
+                if (slipped(in)) {
+                    break;
+                }
+            } else {
+                refresh_place(in);
+            }
+            const auto p = at();
+            const double limit = carrying_ ? time_limit_ : kApproachTime;
             const bool there =
                 std::hypot(detour_.x - in.odom.x, detour_.y - in.odom.y) < kHoldDistance;
-            const double to_rock = std::hypot(place_[0] - in.odom.x, place_[1] - in.odom.y);
+            const double to_rock = std::hypot(p[0] - in.odom.x, p[1] - in.odom.y);
             const bool in_reach = to_rock >= kNear && to_rock <= kFar;
             const double bearing = std::remainder(
-                std::atan2(place_[1] - in.odom.y, place_[0] - in.odom.x) - in.odom.theta,
+                std::atan2(p[1] - in.odom.y, p[0] - in.odom.x) - in.odom.theta,
                 2 * std::numbers::pi);
             if (lead_in_) { // backing off, before coming in straight
                 if (there) {
                     lead_in_ = false;
                     detour_to(kStandOff);
                     since_ = in.time;
-                } else if (in_step > kApproachTime) {
+                } else if (in_step > limit) {
                     fail(in, "could not get there");
                 }
                 break;
@@ -385,7 +470,7 @@ private:
                 if ((std::abs(bearing) <= kAhead && to_rock <= kFar) || there) {
                     turning_ = false;
                     hold_here(in);
-                } else if (in_step > kApproachTime) {
+                } else if (in_step > limit) {
                     fail(in, "could not line up with it");
                 }
                 break;
@@ -393,7 +478,7 @@ private:
             if (!there) {
                 if (in_reach) {
                     hold_here(in); // the path follower circles more than it stops
-                } else if (in_step > kApproachTime) {
+                } else if (in_step > limit) {
                     fail(in, "could not get there");
                 }
                 break;
@@ -410,7 +495,7 @@ private:
             if (std::abs(in.odom.speed) > kStill || std::abs(in.odom.turn_rate) > 2.5 * kStill) {
                 break; // still rolling: the arm's targets would move with it
             }
-            const auto local = to_rover_frame(in.pose, place_[0], place_[1], place_[2]);
+            const auto local = to_rover_frame(in.pose, p[0], p[1], p[2]);
             const bool facing = std::abs(std::atan2(local[1], local[0])) <= kAhead;
             if (!facing || to_rock < kNear) {
                 // Facing away, or too close to reach down: back off and come in straight
@@ -422,9 +507,10 @@ private:
                 }
                 ++turns_;
                 lead_in_ = true;
-                since_ = in.time; // a fresh 60 s to get there
+                since_ = in.time; // a fresh time limit to get there
                 detour_to(kLeadIn);
-                say("backing off from rock " + std::to_string(target_));
+                say(carrying_ ? std::string("backing off from the spot")
+                              : "backing off from rock " + std::to_string(target_));
                 break;
             }
             if (to_rock > kFar) {
@@ -435,13 +521,19 @@ private:
                 }
                 ++turns_;
                 turning_ = true;
-                const double dx = place_[0] - in.odom.x;
-                const double dy = place_[1] - in.odom.y;
+                const double dx = p[0] - in.odom.x;
+                const double dy = p[1] - in.odom.y;
                 const double d = std::max(std::hypot(dx, dy), 1e-6);
                 detour_ = {in.odom.x + kTurnStep * dx / d, in.odom.y + kTurnStep * dy / d,
                            ++detours_, 1};
                 out_.detour = detour_;
-                say("moving closer to rock " + std::to_string(target_));
+                say(carrying_ ? std::string("moving closer to the spot")
+                              : "moving closer to rock " + std::to_string(target_));
+                break;
+            }
+            if (carrying_) { // over the deck first, then down (Lower)
+                command_ = *arm_reach(0.45, 0, 0.30, std::numbers::pi / 2, 0, 0);
+                go(Step::Lower, in.time);
                 break;
             }
             const auto above = over_rock(in.pose, kAbove, kMaxOpening);
@@ -462,6 +554,7 @@ private:
             if (in_step >= 3) {
                 // From the pose now: it may have settled a little since.
                 command_ = over_rock(in.pose, -kBelow, kMaxOpening).value_or(command_);
+                held_z_ = to_rover_frame(in.pose, place_[0], place_[1], place_[2])[2];
                 go(Step::Down, in.time);
             }
             break;
@@ -489,6 +582,9 @@ private:
             }
             break;
         case Step::Deck:
+            if (spot_ && slipped(in)) {
+                break;
+            }
             if (in_step >= 3) {
                 command_ = arm_over_bin();
                 command_.opening = 0;
@@ -496,9 +592,45 @@ private:
             }
             break;
         case Step::OverBin:
+            if (spot_) { // held over the bin, on the way to the spot
+                if (slipped(in)) {
+                    break;
+                }
+                if (in_step >= 6) {
+                    carrying_ = true;
+                    time_limit_ = kApproachTime +
+                                  kCarryPerMetre * std::hypot((*spot_)[0] - in.odom.x,
+                                                              (*spot_)[1] - in.odom.y);
+                    if (!come_in(in)) {
+                        fail(in, "no free place to stand by the spot");
+                    }
+                }
+                break;
+            }
             if (in_step >= 6) {
                 command_.opening = kMaxOpening;
                 go(Step::Release, in.time);
+            }
+            break;
+        case Step::Lower: // 3 s over the deck, then 3 s down to just over the ground
+            if (in_step >= 6) {
+                command_.opening = kMaxOpening;
+                go(Step::Open, in.time);
+            } else if (in_step >= 3) {
+                const auto local = to_rover_frame(in.pose, (*spot_)[0], (*spot_)[1], 0);
+                const auto low = arm_reach(local[0], local[1], held_z_ - kBelow + kPlaceAbove,
+                                           std::numbers::pi / 2, 0, 0);
+                if (!low) {
+                    fail(in, "the spot is out of the arm's reach");
+                    break;
+                }
+                command_ = *low;
+            }
+            break;
+        case Step::Open:
+            if (in_step >= 3) {
+                command_ = arm_stow();
+                go(Step::Stow, in.time);
             }
             break;
         case Step::Release:
@@ -508,7 +640,15 @@ private:
             }
             break;
         case Step::Stow:
-            if (in_step >= 3) {
+            if (in_step >= 3 && spot_) {
+                ++placed_;
+                collected_ids_.insert(target_); // /collect -1 and --auto leave it there
+                char spot[64];
+                std::snprintf(spot, sizeof spot, "(%.2f, %.2f)", (*spot_)[0], (*spot_)[1]);
+                say("rock " + std::to_string(target_) + " set down at " + spot + " (" +
+                    std::to_string(placed_) + " placed)");
+                finish();
+            } else if (in_step >= 3) {
                 ++collected_;
                 collected_ids_.insert(target_);
                 say("rock " + std::to_string(target_) + " in the bin (" +
@@ -519,14 +659,42 @@ private:
         }
     }
 
+    /// While a rock is held for a carry: true, having given it up, once the grip has been
+    /// lost for kSlipTime.
+    bool slipped(const CollectorInput& in) {
+        const bool lost = in.arm.opening <= kHeldOpening || in.arm.pad[0] < kPressing ||
+                          in.arm.pad[1] < kPressing;
+        if (!lost) {
+            slip_since_.reset();
+            return false;
+        }
+        if (!slip_since_) {
+            slip_since_ = in.time;
+        }
+        if (in.time - *slip_since_ < kSlipTime) {
+            return false;
+        }
+        say("dropped rock " + std::to_string(target_) + " on the way");
+        ++failed_;
+        ++gave_up_[target_];
+        finish();
+        return true;
+    }
+
     Step step_ = Step::Idle;
     double since_ = 0; // when the step began
     int target_ = -1;
     int tries_ = 0;
     int collected_ = 0;
     int failed_ = 0;
+    int placed_ = 0;
     int detours_ = 0;
     std::array<double, 3> place_{}; // the target's centre, world
+    std::optional<std::array<double, 2>> spot_; // a /carry's spot, world
+    bool carrying_ = false;          // the rock held, on the way to spot_
+    double held_z_ = 0;              // the rock's centre in the rover frame when gripped
+    double time_limit_ = 0;          // s to get to the spot while carrying
+    std::optional<double> slip_since_;
     bool lead_in_ = false;          // driving to kLeadIn, before kStandOff
     int turns_ = 0;                 // turns to face the rock, this try
     bool turning_ = false;          // driving at a turn's detour
@@ -534,7 +702,7 @@ private:
     std::optional<double> tilted_since_;
     Detour detour_{};
     ArmCommand command_{};
-    std::set<int> collected_ids_;
+    std::set<int> collected_ids_; // in the bin or set down
     std::map<int, int> gave_up_; // pickups given up, per rock id
     CollectorOutput out_;
 };
