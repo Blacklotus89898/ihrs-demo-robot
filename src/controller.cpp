@@ -35,8 +35,8 @@ public:
         const Twist cmd = autopilot(fresh ? &*path_ : nullptr, *target_, *where_,
                                     hills_ ? &*pose_ : nullptr);
         if (hills_) {
-            say(!fresh, waiting_, ihrs::core::log::Level::info, "no path yet, waiting");
-            say(slow_down(pose_->roll, pose_->pitch) == 0, tipping_, ihrs::core::log::Level::warn,
+            say(!fresh, waiting_, ihrs::core::log::Level::Info, "no path yet, waiting");
+            say(slow_down(pose_->roll, pose_->pitch) == 0, tipping_, ihrs::core::log::Level::Warn,
                 "tilted 30 degrees or more, stopped");
         }
         cmd_.publish(cmd);
@@ -46,7 +46,7 @@ private:
     /// Logs the line once each time the condition becomes true.
     static void say(bool now, bool& before, ihrs::core::log::Level level, const char* line) {
         if (now && !before) {
-            level == ihrs::core::log::Level::warn ? ihrs::core::log::warn("%s", line)
+            level == ihrs::core::log::Level::Warn ? ihrs::core::log::warn("%s", line)
                                                   : ihrs::core::log::info("%s", line);
         }
         before = now;
